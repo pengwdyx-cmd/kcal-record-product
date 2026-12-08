@@ -12,7 +12,6 @@ import {
   parseResultData,
   getResultStatus,
   fmtKcal,
-  progressWidth,
   type ResultPageInput,
   type Workflow2ResultData,
   type ResultDish,
@@ -177,21 +176,14 @@ export default function ResultPage({ initialInput }: ResultPageProps) {
             <AllFailedState data={data} onBack={handleBackToConfirm} />
           ) : (
             <>
-              {/* 1. 今日汇总（最高视觉权重） */}
-              <DailySummaryCard
-                data={data}
-                infoOpen={openInfos.has('daily')}
-                onToggleInfo={() => toggleIn(setOpenInfos, 'daily')}
-              />
-
-              {/* 2. 本餐结果（次高视觉权重） */}
+              {/* 1. 本餐结果（最高视觉权重） */}
               <MealSummaryCard
                 data={data}
                 infoOpen={openInfos.has('meal')}
                 onToggleInfo={() => toggleIn(setOpenInfos, 'meal')}
               />
 
-              {/* 3. 菜品列表（默认摘要，点击展开） */}
+              {/* 2. 菜品列表（默认摘要，点击展开） */}
               <div className="flex flex-col gap-3 mt-4">
                 {data.result_dishes.map((dish) => (
                   <DishResultCard
@@ -211,7 +203,7 @@ export default function ResultPage({ initialInput }: ResultPageProps) {
                 ))}
               </div>
 
-              {/* 4. 失败菜品明细（存在 failed_dishes 时高亮，不隐藏原因） */}
+              {/* 3. 失败菜品明细（存在 failed_dishes 时高亮，不隐藏原因） */}
               <FailedDishesSection data={data} />
             </>
           )}
@@ -404,93 +396,7 @@ function RangeLine({
   );
 }
 
-/** 1. 今日汇总：实际摄入为主，目标与达成次之 */
-function DailySummaryCard({
-  data,
-  infoOpen,
-  onToggleInfo,
-}: {
-  data: Workflow2ResultData;
-  infoOpen: boolean;
-  onToggleInfo: () => void;
-}) {
-  const s = data.daily_summary;
-  return (
-    <Card>
-      <p className="text-sm mb-1" style={{ color: 'var(--text-secondary)' }}>
-        今日实际摄入
-      </p>
-      <p
-        className="text-3xl font-semibold"
-        style={{ color: 'var(--brand-green)' }}
-      >
-        {fmtKcal(s.daily_kcal_mid)}{' '}
-        <span
-          className="text-base font-normal"
-          style={{ color: 'var(--text-secondary)' }}
-        >
-          kcal
-        </span>
-      </p>
-      <RangeLine
-        min={s.daily_kcal_min}
-        max={s.daily_kcal_max}
-        open={infoOpen}
-        onToggle={onToggleInfo}
-      />
-
-      <div
-        className="mt-4 pt-4 grid grid-cols-2 gap-4"
-        style={{ borderTop: '1px solid #eef2ef' }}
-      >
-        <div>
-          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            目标热量
-          </p>
-          <p
-            className="text-lg font-semibold mt-0.5"
-            style={{ color: 'var(--text-primary)' }}
-          >
-            {fmtKcal(s.daily_target_kcal)}{' '}
-            <span
-              className="text-xs font-normal"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              kcal
-            </span>
-          </p>
-        </div>
-        <div>
-          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            目标达成
-          </p>
-          <p
-            className="text-lg font-semibold mt-0.5"
-            style={{ color: 'var(--text-primary)' }}
-          >
-            {fmtKcal(s.progress_pct)}%
-          </p>
-        </div>
-      </div>
-
-      {/* 进度条：宽度直接用 progress_ratio，不重算 */}
-      <div
-        className="mt-3 w-full h-2 rounded-full overflow-hidden"
-        style={{ backgroundColor: '#eef2ef' }}
-      >
-        <div
-          className="h-full rounded-full transition-all duration-500"
-          style={{
-            width: progressWidth(s.progress_ratio),
-            backgroundColor: 'var(--primary-green)',
-          }}
-        />
-      </div>
-    </Card>
-  );
-}
-
-/** 2. 本餐结果 */
+/** 1. 本餐结果 */
 function MealSummaryCard({
   data,
   infoOpen,
