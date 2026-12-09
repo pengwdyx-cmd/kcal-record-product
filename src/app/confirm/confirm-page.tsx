@@ -491,15 +491,15 @@ export default function ConfirmPage({
       <div className="flex-1 pb-24">
         <div className="max-w-lg mx-auto px-4 pt-6 sm:pt-8">
           {/* Brand Header */}
-          <header className="flex items-center gap-2 mb-6">
-            <Link href="/" className="flex items-center gap-2">
+          <header className="flex items-center gap-2.5 mb-6">
+            <Link href="/" className="flex items-center gap-2.5">
               <img
                 src="/brand-logo.png"
                 alt="拍案叫卡"
-                className="h-9 w-auto object-contain"
+                className="h-7 w-auto object-contain"
               />
               <span
-                className="text-lg font-semibold"
+                className="text-[15px] font-semibold tracking-tight"
                 style={{ color: 'var(--brand-green)' }}
               >
                 拍案叫卡
