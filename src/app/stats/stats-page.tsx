@@ -475,12 +475,6 @@ function WeekStrip({
                 backgroundColor: hasRecord ? 'var(--primary-green)' : 'transparent',
               }}
             />
-            <span
-              className="w-1 h-1 rounded-full"
-              style={{
-                backgroundColor: isSelected ? 'var(--brand-green)' : 'transparent',
-              }}
-            />
           </button>
         );
       })}
