@@ -1,19 +1,24 @@
 /* eslint-disable @next/next/no-img-element */
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { fmtKcal } from '../result/result-data';
 import {
+  addMonths,
   catMessage,
   catSrc,
   defaultCatId,
   formatDateLabel,
   formatTime,
+  isSameDay,
   loadHistory,
   localDateKey,
-  todayRecords,
+  monthGrid,
+  monthLabel,
+  pickCatMessage,
+  recordsOnDate,
   weekDays,
   type MealRecord,
 } from './history';
@@ -25,8 +30,9 @@ import {
 } from './demo-data';
 
 /* ================================================================== */
-/*  统计页｜今日日期 + 实际摄入 + 左右交替时间线                        */
+/*  统计页｜日期切换（周视图 / 月视图）+ 实际摄入 + 左右交替时间线      */
 /*  数据全部来自本机历史（工作流 2 真实结果与用户上传图片）              */
+/*  所有统计口径按「当前选中日期」计算，默认选中今天。                  */
 /* ================================================================== */
 
 interface StatsState {
@@ -37,10 +43,19 @@ interface StatsState {
   demoCount: number;
 }
 
+const WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
+
 export default function StatsPage() {
   const router = useRouter();
-  /** SSR 首屏不读 localStorage，客户端挂载后再注入，避免 hydration 不一致 */
+  /** SSR 首屏不读本机存储，客户端挂载后再注入，避免 hydration 不一致 */
   const [state, setState] = useState<StatsState | null>(null);
+  /** 当前查看的日期；null 表示尚未挂载，回落到 state.now（今天） */
+  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
+  /** 月视图弹层 */
+  const [monthOpen, setMonthOpen] = useState(false);
+  const [monthCursor, setMonthCursor] = useState<Date | null>(null);
+  /** 随机文案：首屏用确定性兜底，挂载后由 useEffect 抽取 */
+  const [catText, setCatText] = useState<string | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -59,9 +74,23 @@ export default function StatsPage() {
     });
   }, []);
 
-  const handleAddMeal = useCallback(() => {
-    router.push('/');
-  }, [router]);
+  /** 选中日期或其餐数变化时，从文案池随机抽一条（仅客户端执行） */
+  useEffect(() => {
+    if (!state) return;
+    const sel = selectedDate ?? state.now;
+    const count = recordsOnDate(state.history, sel).length;
+    setCatText(pickCatMessage(count));
+  }, [state, selectedDate]);
+
+  /** 弹层打开时支持 Esc 关闭 */
+  useEffect(() => {
+    if (!monthOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMonthOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [monthOpen]);
 
   if (!state) {
     return (
@@ -76,10 +105,27 @@ export default function StatsPage() {
   }
 
   const { now, history, demo, demoCount } = state;
-  const today = todayRecords(history, now);
-  const totalKcal = Math.round(today.reduce((sum, r) => sum + r.kcal, 0));
-  const target = today.find((r) => r.daily_target_kcal !== null)?.daily_target_kcal ?? null;
+  const selected = selectedDate ?? now;
+  const isToday = isSameDay(selected, now);
+  const dayRecords = recordsOnDate(history, selected);
+  const totalKcal = Math.round(dayRecords.reduce((sum, r) => sum + r.kcal, 0));
+  const target = dayRecords.find((r) => r.daily_target_kcal !== null)?.daily_target_kcal ?? null;
   const ratio = target && target > 0 ? Math.min(1, totalKcal / target) : 0;
+  const recordedDays = new Set(history.map((r) => r.date));
+  const catId =
+    dayRecords[0]?.cat_id ?? history[0]?.cat_id ?? defaultCatId(selected);
+
+  const openMonth = () => {
+    setMonthCursor(new Date(selected.getFullYear(), selected.getMonth(), 1));
+    setMonthOpen(true);
+  };
+  const backToToday = () => {
+    setSelectedDate(new Date(now.getFullYear(), now.getMonth(), now.getDate()));
+  };
+  const pickDate = (d: Date) => {
+    setSelectedDate(d);
+    setMonthOpen(false);
+  };
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: 'var(--page-bg)' }}>
@@ -101,7 +147,7 @@ export default function StatsPage() {
                 strokeLinecap="round"
                 strokeLinejoin="round"
               >
-                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z" />
+                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-10 10-10S17.52 2 12 2z" />
                 <path d="M8 14s1.5 2 4 2 4-2 4-2" />
                 <path d="M9 9h.01" />
                 <path d="M15 9h.01" />
@@ -116,27 +162,82 @@ export default function StatsPage() {
           </Link>
         </header>
 
-        {/* 最上面：猫头趣味会话框，文案按今日餐数变化；猫图随每餐随机更换 */}
+        {/* 最上面：猫头趣味会话框，文案按所选日期的餐数从文案池随机抽一条 */}
         <CatBubble
-          message={catMessage(today.length)}
-          catId={history[0]?.cat_id ?? defaultCatId(now)}
+          message={catText ?? catMessage(dayRecords.length)}
+          catId={catId}
         />
 
-        {/* 今天所在日期 */}
-        <h1
-          className="text-xl font-semibold mt-7"
-          style={{ color: 'var(--text-primary)' }}
-        >
-          {formatDateLabel(now)}
-        </h1>
-        <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
-          今天的进食记录
-        </p>
+        {/* 日期标题：点击打开整月日历；右侧提供回到今天 / 月视图入口 */}
+        <div className="mt-7 flex items-start justify-between gap-3">
+          <button
+            type="button"
+            onClick={openMonth}
+            className="text-left"
+            aria-label="打开整月日历选择日期"
+          >
+            <h1
+              className="text-xl font-semibold"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              {formatDateLabel(selected)}
+            </h1>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
+              {isToday ? '今天的进食记录' : `${selected.getMonth() + 1}月${selected.getDate()}日 的记录`}
+              <span className="ml-1.5 underline" style={{ color: 'var(--primary-green)' }}>
+                查看整月
+              </span>
+            </p>
+          </button>
+          <div className="flex items-center gap-3 pt-1 flex-shrink-0">
+            {!isToday && (
+              <button
+                type="button"
+                onClick={backToToday}
+                className="text-xs underline"
+                style={{ color: 'var(--primary-green)' }}
+              >
+                回到今天
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openMonth}
+              aria-label="打开月视图日历"
+              className="w-9 h-9 rounded-lg flex items-center justify-center"
+              style={{
+                backgroundColor: 'var(--card-bg)',
+                boxShadow: 'var(--card-shadow)',
+                border: '1px solid #eef2ef',
+              }}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="var(--brand-green)"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect x="3" y="5" width="18" height="16" rx="2" />
+                <path d="M3 10h18" />
+                <path d="M8 3v4M16 3v4" />
+              </svg>
+            </button>
+          </div>
+        </div>
 
-        {/* 周历：本周内哪天有记录就打点，数据来自本机历史 */}
-        <WeekStrip now={now} history={history} />
+        {/* 周历：点击任意一天即可切换统计口径；有记录的日子打点 */}
+        <WeekStrip
+          now={now}
+          selected={selected}
+          history={history}
+          onSelect={pickDate}
+        />
 
-        {/* 今日实际摄入 */}
+        {/* 所选日期的实际摄入 */}
         <section
           className="rounded-2xl p-5 mb-7"
           style={{
@@ -148,7 +249,9 @@ export default function StatsPage() {
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
               <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                今日实际摄入
+                {isToday
+                  ? '今日实际摄入'
+                  : `${selected.getMonth() + 1}月${selected.getDate()}日 实际摄入`}
               </p>
               <p
                 className="text-4xl font-semibold mt-1"
@@ -165,27 +268,27 @@ export default function StatsPage() {
               <p className="text-xs mt-3" style={{ color: 'var(--text-secondary)' }}>
                 {target && target > 0
                   ? `目标 ${fmtKcal(target)} kcal · 已达成 ${Math.round(ratio * 100)}%`
-                  : `今天共记录 ${today.length} 餐`}
+                  : `当天共记录 ${dayRecords.length} 餐`}
               </p>
             </div>
             <ProgressRing ratio={ratio} />
           </div>
         </section>
 
-        {/* 时间线：由近到远，一左一右 */}
+        {/* 时间线：只显示所选日期的记录，与上方数字口径一致 */}
         <section>
           <div className="flex items-baseline justify-between mb-5">
             <h2
               className="text-base font-semibold"
               style={{ color: 'var(--text-primary)' }}
             >
-              最近记录
+              {isToday ? '今日记录' : `${selected.getMonth() + 1}月${selected.getDate()}日 记录`}
             </h2>
             <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              共 {history.length} 餐
+              共 {dayRecords.length} 餐 · 本机累计 {history.length} 餐
             </span>
           </div>
-          {history.length === 0 ? (
+          {dayRecords.length === 0 ? (
             <div
               className="rounded-2xl p-6 text-center text-sm"
               style={{
@@ -195,18 +298,18 @@ export default function StatsPage() {
                 color: 'var(--text-secondary)',
               }}
             >
-              还没有记录，点右下角的加号拍下第一餐吧。
+              这一天还没有记录。点上面的日期切换查看，或点右下角的加号新增一餐。
             </div>
           ) : (
-            <Timeline records={history} />
+            <Timeline records={dayRecords} />
           )}
         </section>
 
         {/* 演示模式下把虚拟数据与记录的餐食逐条写出来，方便核对效果 */}
         {demo && (
           <DemoDataCard
-            now={now}
-            history={history}
+            now={selected}
+            history={dayRecords}
             demoCount={demoCount}
             totalKcal={totalKcal}
             target={target}
@@ -219,7 +322,7 @@ export default function StatsPage() {
         <div className="max-w-lg mx-auto px-4 pb-7 flex justify-end">
           <button
             type="button"
-            onClick={handleAddMeal}
+            onClick={() => router.push('/')}
             aria-label="新增餐食"
             className="pointer-events-auto w-14 h-14 rounded-full flex items-center justify-center transition-transform hover:scale-105"
             style={{
@@ -244,6 +347,20 @@ export default function StatsPage() {
           </button>
         </div>
       </div>
+
+      {/* 月视图日历弹层 */}
+      {monthOpen && monthCursor && (
+        <MonthCalendar
+          cursor={monthCursor}
+          selected={selected}
+          today={now}
+          recordedDays={recordedDays}
+          onClose={() => setMonthOpen(false)}
+          onChangeMonth={(d) => setMonthCursor(d)}
+          onPick={pickDate}
+          onToday={backToToday}
+        />
+      )}
     </div>
   );
 }
@@ -305,26 +422,49 @@ function CatAvatar({ catId }: { catId: number }) {
   );
 }
 
-/** 周历条：周一到周日，今天高亮，有记录的日子打点 */
-function WeekStrip({ now, history }: { now: Date; history: MealRecord[] }) {
-  const labels = ['一', '二', '三', '四', '五', '六', '日'];
+/** 周历条：周一到周日，点击任一天切换统计口径 */
+function WeekStrip({
+  now,
+  selected,
+  history,
+  onSelect,
+}: {
+  now: Date;
+  selected: Date;
+  history: MealRecord[];
+  onSelect: (d: Date) => void;
+}) {
   const todayKey = localDateKey(now);
+  const selectedKey = localDateKey(selected);
   const recordedDays = new Set(history.map((r) => r.date));
   return (
     <div className="flex justify-between my-5">
-      {weekDays(now).map((d, i) => {
-        const isToday = localDateKey(d) === todayKey;
-        const hasRecord = recordedDays.has(localDateKey(d));
+      {weekDays(selected).map((d, i) => {
+        const key = localDateKey(d);
+        const isTodayCell = key === todayKey;
+        const isSelected = key === selectedKey;
+        const hasRecord = recordedDays.has(key);
         return (
-          <div key={i} className="flex flex-col items-center gap-1.5">
+          <button
+            key={key}
+            type="button"
+            onClick={() => onSelect(d)}
+            aria-label={`查看${d.getMonth() + 1}月${d.getDate()}日记录`}
+            aria-pressed={isSelected}
+            className="flex flex-col items-center gap-1.5 cursor-pointer"
+          >
             <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-              {isToday ? '今' : labels[i]}
+              {isTodayCell ? '今' : WEEKDAY_LABELS[i]}
             </span>
             <div
               className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-medium"
               style={{
-                backgroundColor: isToday ? 'var(--brand-green)' : 'transparent',
-                color: isToday ? '#ffffff' : 'var(--text-primary)',
+                backgroundColor: isSelected ? 'var(--brand-green)' : 'transparent',
+                color: isSelected ? '#ffffff' : 'var(--text-primary)',
+                border:
+                  isTodayCell && !isSelected
+                    ? '1px solid var(--primary-green)'
+                    : '1px solid transparent',
               }}
             >
               {d.getDate()}
@@ -335,14 +475,20 @@ function WeekStrip({ now, history }: { now: Date; history: MealRecord[] }) {
                 backgroundColor: hasRecord ? 'var(--primary-green)' : 'transparent',
               }}
             />
-          </div>
+            <span
+              className="w-1 h-1 rounded-full"
+              style={{
+                backgroundColor: isSelected ? 'var(--brand-green)' : 'transparent',
+              }}
+            />
+          </button>
         );
       })}
     </div>
   );
 }
 
-/** 圆环进度：比例来自「今日摄入 / 目标」，无目标时不显示进度只保留碗 */
+/** 圆环进度：比例来自「所选日期摄入 / 目标」，无目标时不显示进度只保留碗 */
 function ProgressRing({ ratio }: { ratio: number }) {
   const r = 32;
   const circumference = 2 * Math.PI * r;
@@ -384,6 +530,166 @@ function ProgressRing({ ratio }: { ratio: number }) {
         />
       </g>
     </svg>
+  );
+}
+
+/** 整月日历弹层：可切换月份、点任意一天查看该天统计；有记录的日子打点 */
+function MonthCalendar({
+  cursor,
+  selected,
+  today,
+  recordedDays,
+  onClose,
+  onChangeMonth,
+  onPick,
+  onToday,
+}: {
+  cursor: Date;
+  selected: Date;
+  today: Date;
+  recordedDays: Set<string>;
+  onClose: () => void;
+  onChangeMonth: (d: Date) => void;
+  onPick: (d: Date) => void;
+  onToday: () => void;
+}) {
+  const cells = monthGrid(cursor);
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center px-4"
+      style={{ backgroundColor: 'rgba(17, 34, 24, 0.42)' }}
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="选择日期查看统计"
+        className="w-full max-w-sm rounded-2xl p-5"
+        style={{
+          backgroundColor: 'var(--card-bg)',
+          boxShadow: 'var(--card-shadow)',
+          borderRadius: '16px',
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* 月份切换 + 关闭 */}
+        <div className="flex items-center justify-between mb-4">
+          <button
+            type="button"
+            onClick={() => onChangeMonth(addMonths(cursor, -1))}
+            aria-label="上一个月"
+            className="w-8 h-8 rounded-lg flex items-center justify-center"
+            style={{ backgroundColor: '#f2f7f3' }}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--brand-green)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+          <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+            {monthLabel(cursor)}
+          </p>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onChangeMonth(addMonths(cursor, 1))}
+              aria-label="下一个月"
+              className="w-8 h-8 rounded-lg flex items-center justify-center"
+              style={{ backgroundColor: '#f2f7f3' }}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--brand-green)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 18l6-6-6-6" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="关闭日历"
+              className="w-8 h-8 rounded-lg flex items-center justify-center"
+              style={{ backgroundColor: '#f2f7f3' }}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M18 6L6 18M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        {/* 星期表头 */}
+        <div className="grid grid-cols-7 mb-2">
+          {WEEKDAY_LABELS.map((label) => (
+            <div
+              key={label}
+              className="text-center text-[11px] py-1"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              {label}
+            </div>
+          ))}
+        </div>
+
+        {/* 6 行 × 7 列日期格 */}
+        <div className="grid grid-cols-7 gap-y-1">
+          {cells.map((d, i) => {
+            if (!d) return <div key={`empty-${i}`} />;
+            const key = localDateKey(d);
+            const hasRecord = recordedDays.has(key);
+            const isSelected = isSameDay(d, selected);
+            const isTodayCell = isSameDay(d, today);
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => onPick(d)}
+                aria-label={`${d.getMonth() + 1}月${d.getDate()}日${hasRecord ? '，有记录' : ''}`}
+                aria-pressed={isSelected}
+                className="h-10 rounded-lg flex flex-col items-center justify-center text-xs cursor-pointer"
+                style={{
+                  backgroundColor: isSelected ? 'var(--brand-green)' : 'transparent',
+                  color: isSelected ? '#ffffff' : 'var(--text-primary)',
+                  border:
+                    isTodayCell && !isSelected
+                      ? '1px solid var(--primary-green)'
+                      : '1px solid transparent',
+                }}
+              >
+                <span>{d.getDate()}</span>
+                <span
+                  className="w-1 h-1 rounded-full mt-0.5"
+                  style={{
+                    backgroundColor: hasRecord
+                      ? isSelected
+                        ? '#ffffff'
+                        : 'var(--primary-green)'
+                      : 'transparent',
+                  }}
+                />
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 底部：图例 + 回到今天 */}
+        <div
+          className="mt-4 pt-3 flex items-center justify-between"
+          style={{ borderTop: '1px solid #eef2ef' }}
+        >
+          <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+            带小圆点的日子有记录
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              onToday();
+              onClose();
+            }}
+            className="text-xs underline"
+            style={{ color: 'var(--primary-green)' }}
+          >
+            回到今天
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -569,7 +875,7 @@ function DemoDataCard({
       </div>
 
       <p className="text-xs mt-3" style={{ color: 'var(--text-primary)' }}>
-        今日合计{' '}
+        当日合计{' '}
         <span className="font-semibold" style={{ color: 'var(--brand-green)' }}>
           {fmtKcal(totalKcal)} kcal
         </span>

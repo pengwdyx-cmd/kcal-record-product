@@ -16,6 +16,13 @@ import {
 /** 本机历史记录键（结果页写，统计页读） */
 export const MEAL_HISTORY_KEY = 'calorie_meal_history_v1';
 
+/**
+ * 历史条数软上限：不再是业务上的「只看最近 60 餐」，
+ * 而是一个防止 JSON.parse/渲染失控的安全阀。真正的天花板是浏览器配额，
+ * 由 saveCurrentMeal 的写入兜底自动裁剪（优先丢旧图、再减条数）。
+ */
+export const MAX_HISTORY_RECORDS = 2000;
+
 /* ------------------------------------------------------------------ */
 /*  猫头贴纸：来自 public/cats/ 的真实猫照片，共 26 张                 */
 /*  每新增一条餐食记录，随机换一只（且不与上一条重复）                 */
@@ -101,6 +108,43 @@ export function weekDays(now: Date): Date[] {
   );
 }
 
+/** 是否同一天（按本地日期，忽略时分秒） */
+export function isSameDay(a: Date, b: Date): boolean {
+  return localDateKey(a) === localDateKey(b);
+}
+
+/** 按月偏移，返回该月 1 号（避免 1/31 + 1 月跳到 3 月的问题） */
+export function addMonths(d: Date, delta: number): Date {
+  return new Date(d.getFullYear(), d.getMonth() + delta, 1);
+}
+
+export function monthLabel(d: Date): string {
+  return `${d.getFullYear()}年${d.getMonth() + 1}月`;
+}
+
+/**
+ * 月视图格子：返回 6 行 × 7 列 = 42 个位置（周一为首日）。
+ * 属于当月的格子是 Date，前后补位为 null。
+ */
+export function monthGrid(d: Date): (Date | null)[] {
+  const first = new Date(d.getFullYear(), d.getMonth(), 1);
+  const lead = (first.getDay() + 6) % 7;
+  const daysInMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  const cells: (Date | null)[] = [];
+  for (let i = 0; i < lead; i += 1) cells.push(null);
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    cells.push(new Date(d.getFullYear(), d.getMonth(), day));
+  }
+  while (cells.length < 42) cells.push(null);
+  return cells;
+}
+
+/** 指定日期的记录（按本地日期过滤，由近到远沿用 history 顺序） */
+export function recordsOnDate(history: MealRecord[], date: Date): MealRecord[] {
+  const key = localDateKey(date);
+  return history.filter((r) => r.date === key);
+}
+
 /* ------------------------------------------------------------------ */
 /*  读取历史                                                          */
 /* ------------------------------------------------------------------ */
@@ -137,8 +181,13 @@ export function todayRecords(history: MealRecord[], now: Date): MealRecord[] {
 /*  写入：把「当前结果页载荷」落为一条历史记录                          */
 /* ------------------------------------------------------------------ */
 
-/** 把大图压成小缩略图，避免 localStorage 配额被图片撑爆 */
-function makeThumbnail(dataUrl: string, maxEdge = 220): Promise<string> {
+/**
+ * 把大图压成小缩略图，避免本浏览器配额被图片撑爆。
+ * 规格从 220px / JPEG 0.6 下调到 150px / JPEG 0.5：
+ * 单张体积约减半，同样配额下可保存的历史条数翻倍。
+ * 时间线里缩略图只以 48px 方框展示，150px 仍足够清晰。
+ */
+function makeThumbnail(dataUrl: string, maxEdge = 150): Promise<string> {
   if (!dataUrl || typeof window === 'undefined') return Promise.resolve('');
   return new Promise((resolve) => {
     const img = new Image();
@@ -154,7 +203,7 @@ function makeThumbnail(dataUrl: string, maxEdge = 220): Promise<string> {
           return;
         }
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.6));
+        resolve(canvas.toDataURL('image/jpeg', 0.5));
       } catch {
         // 跨域图片无法读像素时，原样保留（只是不再缩小）
         resolve(dataUrl);
@@ -224,25 +273,33 @@ export async function saveCurrentMeal(now: Date = new Date()): Promise<boolean> 
 
     let history = loadHistory();
     if (history.some((r) => r.id === record.id)) return true;
-    history = [record, ...history].slice(0, 60);
+    // 不再按 60 条硬截断；MAX_HISTORY_RECORDS 只是防失控的安全阀。
+    history = [record, ...history].slice(0, MAX_HISTORY_RECORDS);
 
-    // 配额兜底：优先保住最新记录，逐步丢弃最旧记录的图片，再逐步裁剪条数
-    for (let attempt = 0; attempt < 6; attempt += 1) {
+    /**
+     * 配额兜底：写入失败（超出浏览器配额）时，优先保住「最新记录 + 全部数字字段」，
+     * 按代价从低到高逐步降级：
+     *   1) 批量清空较旧记录的图片（一次清一批，避免大数组下逐条重试几十次）
+     *   2) 图片都清完仍不够，才按比例裁剪最旧的记录条数
+     * 数据字段（热量、菜名、日期等）始终优先于图片保留。
+     */
+    for (let attempt = 0; attempt < 10; attempt += 1) {
       try {
         localStorage.setItem(MEAL_HISTORY_KEY, JSON.stringify(history));
         return true;
       } catch {
-        let idx = -1;
+        // 从最旧（数组末尾，索引最大）往回找仍带图的记录，一次清掉约一半
+        const imageIndexes: number[] = [];
         for (let i = history.length - 1; i >= 1; i -= 1) {
-          if (history[i].image) {
-            idx = i;
-            break;
-          }
+          if (history[i].image) imageIndexes.push(i);
         }
-        if (idx >= 0) {
-          history = history.map((r, i) => (i === idx ? { ...r, image: '' } : r));
+        if (imageIndexes.length > 0) {
+          const dropCount = Math.max(1, Math.ceil(imageIndexes.length / 2));
+          const drop = new Set(imageIndexes.slice(0, dropCount));
+          history = history.map((r, i) => (drop.has(i) ? { ...r, image: '' } : r));
         } else if (history.length > 1) {
-          history = history.slice(0, Math.max(1, Math.floor(history.length / 2)));
+          // 已无图可丢：按比例裁掉尾部（最旧）记录，至少保留最新一餐
+          history = history.slice(0, Math.max(1, Math.floor(history.length * 0.75)));
         } else {
           return false;
         }
@@ -255,24 +312,88 @@ export async function saveCurrentMeal(now: Date = new Date()): Promise<boolean> 
 }
 
 /* ------------------------------------------------------------------ */
-/*  猫头趣味文案：根据「今天已记录餐数」变化                            */
+/*  猫头趣味文案池：按「所选日期已记录餐数」分档，每档 7-8 条          */
+/*  渲染期用 catMessage（确定性兜底），客户端挂载后由 pickCatMessage     */
+/*  随机抽一条写入 state，保证每次进入/切换日期都有新鲜感且不抖动。      */
 /* ------------------------------------------------------------------ */
 
+export const CAT_MESSAGE_POOLS: Readonly<Record<string, readonly string[]>> = {
+  zero: [
+    '今天还一口没记呢。本猫合理怀疑你在偷偷修炼辟谷大法，点右下角的加号，先去吃点什么吧。',
+    '这一天空白得像本猫刚舔干净的碗。你是忘了记，还是真的打算靠光合作用活着？',
+    '记录为空，本猫的尾巴都替你焦虑地卷起来了。哪怕一片面包也值得被记一笔。',
+    '本猫蹲守了一整天，连一粒猫粮都没等到记录。点加号，我们去拍第一餐。',
+    '这一天安静得可疑。本猫先不报警，但你最好赶紧吃点什么证明一下。',
+    '没有任何进食记录。本猫合理推测你在忙，但也不排除你在偷偷减肥，快去吃饭。',
+    '空空如也的一天。本猫已经把饭碗摆好了，剩下的交给你和右下角的加号。',
+    '今天一片空白。本猫不发表评论，只是把爪子轻轻搭在了加号按钮上。',
+  ],
+  one: [
+    '才一顿？本猫的饭碗都比你满。再吃点吧，别让胃空着加班。',
+    '孤零零的一餐，本猫看着都觉得冷清。下一顿记得叫我，我负责在旁边盯着。',
+    '一顿搞定，效率很高，但本猫怀疑你是把三餐合并成了一顿巨无霸。',
+    '就这一顿啊？本猫一天还得吃两顿呢，你这样我很担心。',
+    '记录只有一条，像本猫尾巴上孤零零的一撮毛。再添一顿才对称。',
+    '一顿了，开局不错。本猫把位置挪到餐桌边，等你下一顿的情报。',
+    '好歹记了一顿，本猫勉强收起担忧。但这一天还长着呢，别亏待自己。',
+  ],
+  two: [
+    '两顿了，离三餐 KPI 就差一顿。本猫在旁边替你盯着，加油。',
+    '两顿，节奏刚好。本猫预测今晚还有一场，赌一条小鱼干。',
+    '第二顿打卡。本猫数得很清楚，还差一顿就能凑齐今日三餐成就。',
+    '两顿下肚，本猫的尾巴愉快地晃了两下。继续保持，别在深夜破功。',
+    '不错，两顿都有记录。本猫最欣赏这种「吃了就算数」的坦荡。',
+    '两顿了，进度条走过一半多一点。本猫决定暂时不翻你的零食柜。',
+    '第二顿签到完成。本猫把晚饭的座位给你留着了，别让我等太久。',
+  ],
+  three: [
+    '刚好三餐，自律得让本猫有点感动。今天就不偷吃你的零食了。',
+    '三餐齐整，像本猫每天固定巡逻的三个窗台。完美，收工。',
+    '三顿，教科书级别的一天。本猫决定把今天的监督评语写成「优秀」。',
+    '早中晚都到位了，本猫的爪印盖章认证：今日达标。',
+    '三餐刚好，不多不少。本猫把冰箱门替你看住了，别再打开。',
+    '第三顿收尾，节奏稳得让本猫想打个盹。今天就这样，很好。',
+    '三餐达成，本猫宣布今日份的担心额度已用完，剩下的时间用来晒太阳。',
+  ],
+  four: [
+    '第四顿了啊？本猫开始怀疑你是在替我试吃。要不，先把筷子放下？',
+    '四顿。本猫数到第四下的时候，尾巴已经开始不安地拍地板了。',
+    '加餐也算一顿，本猫记性很好。今晚还开不开冰箱，你自己心里有数。',
+    '第四顿登场，本猫把「明天再减肥」这句话先替你存起来了。',
+    '四顿了，本猫建议把零食柜的钥匙交上来代为保管，纯粹为你着想。',
+    '这一顿是意外还是计划？本猫不评判，只是默默把记录又加了一行。',
+    '四顿打卡。本猫开始认真考虑要不要在你和冰箱之间设一道岗。',
+  ],
+  many: [
+    '已经数不过来了。本猫建议把冰箱门暂时焊上，我们一起冷静一下，少吃点。',
+    '这一天的记录长得像本猫的尾巴，本猫决定不再逐条点评，只递上一杯水。',
+    '餐数突破本猫的计数上限，爪子不够用了。明天见，今天先这样吧。',
+    '本猫已经放弃统计，改用心疼。记得喝点水，别让胃连夜加班。',
+    '这么多顿，本猫怀疑你是不是把每一次路过厨房都记了一笔。',
+    '记录刷屏了。本猫把饭碗扣过来当「暂停」牌，剩下的明天再聊。',
+    '今天的餐桌比本猫的日程还满。就此打住，我们明天重新做人。',
+  ],
+};
+
+/** 档位 key：0 / 1 / 2 / 3 / 4 / 5+ */
+function catPoolKey(count: number): string {
+  if (count <= 0) return 'zero';
+  if (count === 1) return 'one';
+  if (count === 2) return 'two';
+  if (count === 3) return 'three';
+  if (count === 4) return 'four';
+  return 'many';
+}
+
+/** 确定性兜底：SSR / 首屏渲染用，永远返回该档第一条 */
 export function catMessage(count: number): string {
-  if (count <= 0) {
-    return '今天还一口没记呢。本猫合理怀疑你在偷偷修炼辟谷大法，点右下角的加号，先去吃点什么吧。';
-  }
-  if (count === 1) {
-    return '才一顿？本猫的饭碗都比你满。再吃点吧，别让胃空着加班。';
-  }
-  if (count === 2) {
-    return '两顿了，离三餐 KPI 就差一顿。本猫在旁边替你盯着，加油。';
-  }
-  if (count === 3) {
-    return '刚好三餐，自律得让本猫有点感动。今天就不偷吃你的零食了。';
-  }
-  if (count === 4) {
-    return '第四顿了啊？本猫开始怀疑你是在替我试吃。要不，先把筷子放下？';
-  }
-  return `第 ${count} 顿了。本猫建议把冰箱门暂时焊上，我们一起冷静一下，少吃点。`;
+  const pool = CAT_MESSAGE_POOLS[catPoolKey(count)];
+  return pool[0];
+}
+
+/** 客户端随机抽一条（请在 useEffect 内调用，不要在渲染期调用） */
+export function pickCatMessage(count: number, rand: () => number = Math.random): string {
+  const pool = CAT_MESSAGE_POOLS[catPoolKey(count)];
+  const i = Math.min(pool.length - 1, Math.floor(rand() * pool.length));
+  return pool[i];
 }
