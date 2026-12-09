@@ -180,26 +180,3 @@ body {
 .animate-fade-in-up {
   animation: fadeInUp 0.3s ease forwards;
 }
-
-/* 浏览器未绘制的表面也归设计系统管：选中态、输入光标 */
-::selection {
-  background-color: rgba(49, 92, 69, 0.18);
-  color: var(--text-primary);
-}
-
-input,
-textarea {
-  caret-color: var(--brand-green);
-}
-
-/* 尊重系统的「减弱动态效果」偏好 */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}
