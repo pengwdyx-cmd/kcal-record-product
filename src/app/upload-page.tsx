@@ -290,32 +290,16 @@ export default function UploadPage() {
     >
       {/* Brand Header */}
       <header className="flex items-center gap-2 mb-5 sm:mb-6">
-        <div
-          className="w-8 h-8 rounded-lg flex items-center justify-center"
-          style={{ backgroundColor: 'var(--brand-green)' }}
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="white"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z" />
-            <path d="M8 14s1.5 2 4 2 4-2 4-2" />
-            <path d="M9 9h.01" />
-            <path d="M15 9h.01" />
-          </svg>
-        </div>
+        <img
+          src="/brand-logo.png"
+          alt="拍案叫卡"
+          className="h-9 w-auto object-contain"
+        />
         <span
           className="text-lg font-semibold"
           style={{ color: 'var(--brand-green)' }}
         >
-          卡路里记录
+          拍案叫卡
         </span>
       </header>
 
@@ -328,13 +312,19 @@ export default function UploadPage() {
           className="text-2xl sm:text-[28px] font-semibold leading-snug mb-2.5"
           style={{ color: 'var(--text-primary)' }}
         >
-          记录每一餐，了解每一份热量
+          免称重 一人食 轻控卡。
         </h1>
         <p
           className="text-[15px] leading-relaxed"
           style={{ color: 'var(--text-secondary)' }}
         >
-          拍下食物照片，AI 帮你识别菜品与营养信息。
+          基于<span
+            className="font-semibold px-1.5 py-0.5 rounded-md"
+            style={{
+              color: 'var(--brand-green)',
+              backgroundColor: 'rgba(111, 155, 123, 0.16)',
+            }}
+          >《中国食物成分表》</span>计算
         </p>
       </div>
 
