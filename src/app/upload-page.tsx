@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useCallback, useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   CONFIRM_INPUT_STORAGE_KEY,
@@ -8,6 +9,7 @@ import {
   type ConfirmPageInput,
   type Workflow1RouteResponse,
 } from './confirm/confirm-data';
+import { loadHistory, recordsOnDate } from './stats/history';
 import { appendCozeRun } from '@/lib/coze-runs';
 
 /** 每日目标热量的默认值与输入边界（仅用于本页输入控件，不是确认页写死值） */
@@ -22,6 +24,31 @@ const IMAGE_JPEG_QUALITY = 0.72;
 /** sessionStorage 单条载荷的安全上限（字符数），超出则只传目标热量 */
 const MAX_PAYLOAD_CHARS = 4 * 1024 * 1024;
 
+/** 首页完整水粉桌边等餐小猫（仅 UI 视觉素材，不影响任何业务数据） */
+const GOUACHE_TABLE_SCENES = [
+  {
+    src: '/gouache/table-cat-gray.webp',
+    alt: '桌边等餐的乖巧灰猫',
+    idleLine: '盘子还空着呢，快给本猫上餐～',
+    readyLine: '看起来好香，点下面让本猫算算卡～',
+    loadingLine: '本猫正在认真称重算卡中…',
+  },
+  {
+    src: '/gouache/table-cat-tabby.webp',
+    alt: '桌边等餐的挑眉金渐层',
+    idleLine: '端上来吧，让我审审这顿几百大卡～',
+    readyLine: '嗯？这盘分量不小，点下面开算～',
+    loadingLine: '火眼金睛扫描食材与油量中…',
+  },
+  {
+    src: '/gouache/table-cat-cool.webp',
+    alt: '桌边等餐的墨镜橘白猫',
+    idleLine: '墨镜一戴，卡路里休想瞒过我～',
+    readyLine: '已锁定目标餐盘，点下面开始识别～',
+    loadingLine: '墨镜测算启动，请稍等片刻…',
+  },
+] as const;
+
 export default function UploadPage() {
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [dailyTargetKcal, setDailyTargetKcal] = useState<number>(
@@ -32,9 +59,25 @@ export default function UploadPage() {
   const [toastMessage, setToastMessage] = useState('');
   /** 工作流 1 识别中，防止重复点击 */
   const [isSubmitting, setIsSubmitting] = useState(false);
+  /** 仅 UI：随机展示桌边水粉猫，SSR 固定为 0，客户端挂载后随机切换 */
+  const [sceneIndex, setSceneIndex] = useState<number>(0);
+  /** 仅 UI：右上角统计入口展示今日已摄入 kcal（客户端从本机历史只读汇总） */
+  const [todayKcal, setTodayKcal] = useState<number | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const router = useRouter();
+
+  useEffect(() => {
+    setSceneIndex(Math.floor(Math.random() * GOUACHE_TABLE_SCENES.length));
+    try {
+      const todayRecords = recordsOnDate(loadHistory(), new Date());
+      const sum = Math.round(todayRecords.reduce((acc, r) => acc + r.kcal, 0));
+      setTodayKcal(sum);
+    } catch {
+      setTodayKcal(null);
+    }
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -74,8 +117,6 @@ export default function UploadPage() {
       const reader = new FileReader();
       reader.onload = (e) => {
         const rawDataUrl = e.target?.result as string;
-        // 压缩图片：原图 dataURL 可能数 MB，直接存 sessionStorage 会超配额。
-        // 用 canvas 缩放到最长边 1200 并以 JPEG 0.72 重编码，通常降到 100-300KB。
         const img = new Image();
         img.onload = () => {
           try {
@@ -98,7 +139,6 @@ export default function UploadPage() {
             ctx.drawImage(img, 0, 0, width, height);
             setSelectedImage(canvas.toDataURL('image/jpeg', IMAGE_JPEG_QUALITY));
           } catch {
-            // 压缩失败时退回原图，保证上传交互不中断
             setSelectedImage(rawDataUrl);
           }
         };
@@ -153,6 +193,53 @@ export default function UploadPage() {
     fileInputRef.current?.click();
   }, []);
 
+  /** 一键端份示例餐（加载本地真实餐品示例图，压缩为 dataURL 装入餐盘） */
+  const handleUseDemoImage = useCallback(
+    async (e: React.MouseEvent) => {
+      e.stopPropagation();
+      try {
+        const res = await fetch('/meal-demo.png');
+        const blob = await res.blob();
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = () => reject(new Error('read failed'));
+          reader.readAsDataURL(blob);
+        });
+        const img = new Image();
+        img.onload = () => {
+          try {
+            let width = img.width;
+            let height = img.height;
+            const longest = Math.max(width, height);
+            if (longest > IMAGE_MAX_EDGE) {
+              const ratio = IMAGE_MAX_EDGE / longest;
+              width = Math.round(width * ratio);
+              height = Math.round(height * ratio);
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(img, 0, 0, width, height);
+              setSelectedImage(canvas.toDataURL('image/jpeg', IMAGE_JPEG_QUALITY));
+            } else {
+              setSelectedImage(dataUrl);
+            }
+          } catch {
+            setSelectedImage(dataUrl);
+          }
+        };
+        img.onerror = () => setSelectedImage(dataUrl);
+        img.src = dataUrl;
+      } catch {
+        showError('示例餐加载失败，请手动上传照片');
+      }
+    },
+    [showError]
+  );
+
   const handleTargetChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const raw = e.target.value;
@@ -178,11 +265,6 @@ export default function UploadPage() {
     []
   );
 
-  /**
-   * 点击「开始识别」：调用本地工作流 1 Route（服务端上传图片到 Coze 并执行识别）。
-   * 只有「API 成功 + confirmation_dishes 校验通过 + 跨页载荷写入成功」才跳转确认页；
-   * 任何失败都停留在上传页并给出提示。
-   */
   const handleIdentify = useCallback(async () => {
     if (!selectedImage || isSubmitting) return;
     setIsSubmitting(true);
@@ -212,7 +294,6 @@ export default function UploadPage() {
         return;
       }
 
-      // 失败：不跳转，提示错误（优先用服务端给出的明确文案）
       if (!response.ok || !isWorkflow1Success(result)) {
         const message = !result.success && result.error
           ? result.error
@@ -227,13 +308,10 @@ export default function UploadPage() {
         return;
       }
 
-      // 成功：把图片、目标热量、真实识别结果、本次执行调试信息写入 sessionStorage
       const payload: ConfirmPageInput = {
         meal_image: selectedImage,
         daily_target_kcal: dailyTargetKcal,
         confirmation_dishes: result.confirmation_dishes,
-        // 调试元信息为可选字段：仅用于确认页展示 Coze 试运行链接与耗时，
-        // 不进入 confirmation_dishes，也不会传给工作流 2。
         ...(result.debug_url
           ? { workflow1_debug_url: result.debug_url }
           : {}),
@@ -259,7 +337,6 @@ export default function UploadPage() {
         return;
       }
 
-      // 目标热量同时放 URL query，作为 sessionStorage 之外的双保险
       appendCozeRun(1, {
         time: new Date().toISOString(),
         stage: 'success',
@@ -283,381 +360,425 @@ export default function UploadPage() {
     }
   }, [selectedImage, dailyTargetKcal, router, isSubmitting, showError]);
 
+  const activeScene = GOUACHE_TABLE_SCENES[sceneIndex] ?? GOUACHE_TABLE_SCENES[0];
+
+
   return (
     <div
-      className="min-h-screen flex flex-col items-center px-4 py-6 sm:py-10"
-      style={{ backgroundColor: 'var(--page-bg)' }}
+      className="min-h-[100dvh] w-full flex items-center justify-center sm:py-5 sm:px-4"
+      style={{
+        backgroundColor: '#E9E4D4',
+        backgroundImage:
+          'radial-gradient(ellipse at 50% 40%, rgba(255,252,244,0.55) 0%, rgba(233,228,212,0) 70%)',
+      }}
     >
-      {/* Brand Header */}
-      <header className="flex items-center gap-2 mb-5 sm:mb-6">
-        <img
-          src="/brand-logo.png"
-          alt="拍案叫卡"
-          className="h-9 w-auto object-contain"
-        />
-        <span
-          className="text-lg font-semibold"
-          style={{ color: 'var(--brand-green)' }}
-        >
-          拍案叫卡
-        </span>
-      </header>
-
-      {/* Step Progress Bar：第一步「上传照片」为当前步骤，2、3 为未开始状态 */}
-      <UploadStepBar />
-
-      {/* Title Section */}
-      <div className="text-center mb-6 sm:mb-7 max-w-md">
-        <h1
-          className="text-2xl sm:text-[28px] font-semibold leading-snug mb-2.5"
-          style={{ color: 'var(--text-primary)' }}
-        >
-          免称重 一人食 轻控卡。
-        </h1>
-        <p
-          className="text-[15px] leading-relaxed"
-          style={{ color: 'var(--text-secondary)' }}
-        >
-          基于<span
-            className="font-semibold px-1.5 py-0.5 rounded-md"
-            style={{
-              color: 'var(--brand-green)',
-              backgroundColor: 'rgba(111, 155, 123, 0.16)',
-            }}
-          >《中国食物成分表》</span>计算
-        </p>
-      </div>
-
-      {/* Upload Card */}
-      <div
-        className="w-full max-w-md rounded-2xl p-6 sm:p-8 mb-6 transition-shadow duration-300"
+      {/* 9:16 全出血水粉等餐画布（严格锁定手机竖版比例，桌面端等比缩放居中 + 柔和留白） */}
+      <main
+        className="relative w-full max-w-[430px] h-[100dvh] sm:h-[min(880px,calc(100dvh-2.5rem))] sm:aspect-[9/16] sm:w-auto sm:rounded-[30px] overflow-hidden select-none"
         style={{
-          backgroundColor: 'var(--card-bg)',
-          boxShadow: 'var(--card-shadow)',
-          borderRadius: '16px',
+          backgroundColor: '#C5C3A9',
+          boxShadow: '0 24px 60px rgba(64, 59, 43, 0.2)',
         }}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
       >
-        {!selectedImage ? (
-          /* Upload Area */
+        {/* 1. 全出血水粉桌景插画 */}
+        <img
+          src={activeScene.src}
+          alt={activeScene.alt}
+          className="absolute inset-0 w-full h-full object-cover pointer-events-none transition-opacity duration-300"
+        />
+
+        {/* 2. 顶部单行品牌栏（参考图：透明填充 + 细描边胶囊，Snapcal + 陶土红相机圆形 Logo） */}
+        <header className="relative z-20 flex items-center justify-between px-4 pt-4">
           <div
-            role="button"
-            tabIndex={0}
-            aria-label="上传食物照片"
-            className={`relative border-2 rounded-xl px-5 py-7 sm:px-7 sm:py-8 flex flex-col items-center justify-center cursor-pointer transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-green)]/40 focus-visible:ring-offset-2 ${
-              isDragging
-                ? 'border-solid border-[var(--primary-green)] bg-[#6F9B7B]/[0.06]'
-                : 'border-dashed border-[#d4ddd7] bg-transparent hover:border-[var(--primary-green)] hover:bg-[#6F9B7B]/[0.04]'
-            }`}
-            onClick={() => fileInputRef.current?.click()}
-            onKeyDown={handleUploadAreaKeyDown}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
+            className="flex items-center gap-1.5 pl-2.5 pr-3.5 py-1.5 rounded-full"
+            style={{
+              backgroundColor: 'transparent',
+              border: '1px solid rgba(255, 255, 255, 0.5)',
+            }}
           >
-            {/* Icon */}
-            <div
-              className="w-16 h-16 rounded-full flex items-center justify-center mb-4"
-              style={{ backgroundColor: 'var(--warm-accent)' }}
+            <span
+              className="w-[22px] h-[22px] rounded-full flex items-center justify-center flex-shrink-0"
+              style={{ backgroundColor: 'var(--terracotta)' }}
+              aria-hidden="true"
             >
               <svg
-                width="28"
-                height="28"
+                width="12"
+                height="12"
                 viewBox="0 0 24 24"
                 fill="none"
-                stroke="var(--brand-green)"
-                strokeWidth="1.8"
+                stroke="#FAF7EE"
+                strokeWidth="2.1"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                aria-hidden="true"
               >
                 <path d="M14.5 4h-5l-1.5 1.5h-3A1.5 1.5 0 0 0 2.5 7v10A1.5 1.5 0 0 0 4 18.5h16a1.5 1.5 0 0 0 1.5-1.5v-10A1.5 1.5 0 0 0 20 5.5h-3L14.5 4z" />
-                <circle cx="12" cy="12" r="3.5" />
-                <path d="M8 7.5h.01" />
+                <circle cx="12" cy="12" r="3" />
               </svg>
-            </div>
-
-            {/* Text */}
-            <p
-              className="text-base font-medium mb-1"
+            </span>
+            <span
+              className="text-[13px] font-bold tracking-tight"
               style={{ color: 'var(--text-primary)' }}
             >
-              上传食物照片
-            </p>
-            <p
-              className="text-sm"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              支持 JPG、PNG 格式
-            </p>
-
-            {/* Shooting Guidelines */}
-            <div
-              className="w-full mt-5 pt-4 space-y-2 text-left text-xs leading-relaxed"
-              style={{ borderTop: '1px solid #eef2ef' }}
-            >
-              <div className="flex items-start gap-2">
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--primary-green)"
-                  strokeWidth="2.4"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="mt-0.5 flex-shrink-0"
-                  aria-hidden="true"
-                >
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-                <p style={{ color: '#52635A' }}>
-                  <span
-                    className="font-medium"
-                    style={{ color: 'var(--text-primary)' }}
-                  >
-                    可上传：
-                  </span>
-                  5M 以下单人单盘餐食，可包含多个菜品
-                </p>
-              </div>
-              <div className="flex items-start gap-2">
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--pending-text)"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="mt-0.5 flex-shrink-0"
-                  aria-hidden="true"
-                >
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-                <p style={{ color: '#52635A' }}>
-                  <span
-                    className="font-medium"
-                    style={{ color: 'var(--pending-text)' }}
-                  >
-                    不支持：
-                  </span>
-                  多盘、带汤餐食、严重遮挡的照片
-                </p>
-              </div>
-            </div>
-
-            {/* Hidden Input */}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/jpg"
-              className="hidden"
-              onChange={handleInputChange}
-            />
+              Snapcal
+            </span>
           </div>
-        ) : (
-          /* Image Preview */
-          <div className="flex flex-col items-center">
-            <div className="relative w-full aspect-square max-w-[280px] rounded-xl overflow-hidden mb-4">
-              <img
-                src={selectedImage}
-                alt="已上传的食物照片"
-                className="w-full h-full object-cover animate-fade-in-scale"
-              />
-              {/* Delete Button */}
-              <button
-                onClick={handleRemoveImage}
-                className="absolute top-2 right-2 w-8 h-8 rounded-full flex items-center justify-center transition-opacity duration-200 hover:opacity-80"
+
+          <Link
+            href="/stats"
+            className="flex items-center gap-1 px-3 py-2 rounded-full text-[11px] font-semibold transition-opacity hover:opacity-80 tabular-nums"
+            style={{
+              backgroundColor: 'transparent',
+              border: '1px solid rgba(255, 255, 255, 0.5)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            <span
+              className="w-2 h-2 rounded-full flex-shrink-0"
+              style={{ backgroundColor: 'var(--brand-green)' }}
+              aria-hidden="true"
+            />
+            <span>
+              {todayKcal !== null
+                ? `今日 ${todayKcal.toLocaleString()} kcal`
+                : '今日统计'}
+            </span>
+            <span className="opacity-75">›</span>
+          </Link>
+        </header>
+
+        {/* 3. 猫猫头顶轻气泡（随未上餐 / 已上餐 / 识别中三态自动切换） */}
+        <div className="relative z-20 flex justify-center px-6 mt-1.5">
+          <div
+            className="px-3 py-1 rounded-full text-[11px] font-medium"
+            style={{
+              backgroundColor: 'rgba(250, 247, 238, 0.9)',
+              border: '1px solid rgba(255, 255, 255, 0.78)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            {isSubmitting
+              ? activeScene.loadingLine
+              : selectedImage
+                ? activeScene.readyLine
+                : activeScene.idleLine}
+          </div>
+        </div>
+
+        {/* 4. 圆盘精准上传 / 摆盘预览区 */}
+        <div
+          className="absolute z-20"
+          style={{
+            left: '50.4%',
+            top: '54.3%',
+            /* 背景图盘子外径约占画布宽 47.6%，花纹从半径约 81% 起；图片区取 31.5% 落在盘心留白内，不压花纹 */
+            width: '31.5%',
+            aspectRatio: '1 / 1',
+            transform: 'translate(-50%, -50%)',
+          }}
+        >
+          {!selectedImage ? (
+            <div
+              role="button"
+              tabIndex={0}
+              aria-label="上传食物照片"
+              onClick={() => fileInputRef.current?.click()}
+              onKeyDown={handleUploadAreaKeyDown}
+              className={`w-full h-full rounded-full flex flex-col items-center justify-center text-center cursor-pointer transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)] ${
+                isDragging ? 'scale-[1.03]' : 'hover:scale-[1.02]'
+              }`}
+              style={{
+                border: isDragging
+                  ? '2px solid var(--brand-green)'
+                  : '1.5px dashed rgba(154, 114, 92, 0.55)',
+                backgroundColor: isDragging
+                  ? 'rgba(107, 122, 79, 0.14)'
+                  : 'rgba(250, 245, 232, 0.42)',
+              }}
+            >
+              <div
+                className="w-7 h-7 rounded-full flex items-center justify-center mb-1"
                 style={{
-                  backgroundColor: 'rgba(37, 51, 43, 0.6)',
-                  backdropFilter: 'blur(4px)',
+                  backgroundColor: 'rgba(250, 247, 238, 0.88)',
+                  boxShadow: '0 2px 8px rgba(79, 90, 59, 0.12)',
                 }}
-                aria-label="删除图片"
               >
                 <svg
-                  width="16"
-                  height="16"
+                  width="15"
+                  height="15"
                   viewBox="0 0 24 24"
                   fill="none"
-                  stroke="white"
+                  stroke="var(--brand-green)"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M14.5 4h-5l-1.5 1.5h-3A1.5 1.5 0 0 0 2.5 7v10A1.5 1.5 0 0 0 4 18.5h16a1.5 1.5 0 0 0 1.5-1.5v-10A1.5 1.5 0 0 0 20 5.5h-3L14.5 4z" />
+                  <circle cx="12" cy="12" r="3.5" />
+                  <path d="M8 7.5h.01" />
+                </svg>
+              </div>
+              <p
+                className="text-[11px] font-semibold leading-tight"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                轻触上餐
+              </p>
+              <p
+                className="text-[9px] mt-0.5"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                JPG / PNG
+              </p>
+              <button
+                type="button"
+                onClick={handleUseDemoImage}
+                className="mt-1.5 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-medium transition-all duration-200 hover:scale-[1.03] active:scale-95 cursor-pointer"
+                style={{
+                  backgroundColor: 'rgba(250, 247, 238, 0.82)',
+                  border: '1px solid rgba(154, 114, 92, 0.4)',
+                  color: 'var(--text-primary)',
+                  boxShadow: '0 2px 8px rgba(79, 90, 59, 0.1)',
+                }}
+              >
+                <svg
+                  width="11"
+                  height="11"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="var(--terracotta)"
                   strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
+                  aria-hidden="true"
                 >
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
+                  <path d="M3 12h4l2 5 4-12 3 9 2-2h3" />
                 </svg>
+                端上示例餐
               </button>
             </div>
+          ) : (
+            <div className="relative w-full h-full">
+              <div
+                className="relative w-full h-full rounded-full overflow-hidden animate-fade-in-scale"
+                style={{
+                  boxShadow:
+                    'inset 0 4px 12px rgba(45, 42, 32, 0.22), 0 2px 10px rgba(45, 42, 32, 0.14)',
+                }}
+              >
+                <img
+                  src={selectedImage}
+                  alt="已上传的食物照片"
+                  className={`w-full h-full object-cover transition-all duration-300 ${
+                    isSubmitting ? 'scale-105 brightness-90 blur-[1px]' : ''
+                  }`}
+                />
+                {isSubmitting && (
+                  <div
+                    className="absolute inset-0 flex items-center justify-center backdrop-blur-[1px]"
+                    style={{ backgroundColor: 'rgba(45, 46, 37, 0.24)' }}
+                  >
+                    <div
+                      className="scan-sweep absolute inset-x-0 h-12 pointer-events-none"
+                      style={{
+                        background:
+                          'linear-gradient(to bottom, transparent, rgba(232, 199, 110, 0.78), transparent)',
+                      }}
+                    />
+                    <span
+                      className="relative px-2.5 py-1 rounded-full shadow-md text-[11px] font-bold flex items-center gap-1.5"
+                      style={{
+                        backgroundColor: 'rgba(247, 243, 232, 0.95)',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full animate-ping"
+                        style={{ backgroundColor: '#5D6646' }}
+                        aria-hidden="true"
+                      />
+                      正在识卡…
+                    </span>
+                  </div>
+                )}
+              </div>
 
-            {/* Reselect Button */}
-            <button
-              onClick={handleReselect}
-              className="text-sm font-medium transition-colors duration-200 hover:underline"
-              style={{ color: 'var(--primary-green)' }}
-            >
-              重新选择
-            </button>
+              {!isSubmitting && (
+                <div
+                  className="absolute -bottom-1 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2.5 py-0.5 rounded-full whitespace-nowrap"
+                  style={{
+                    backgroundColor: 'rgba(130, 121, 102, 0.82)',
+                    border: '1px solid rgba(255, 255, 255, 0.35)',
+                    color: '#FAF7EE',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={handleReselect}
+                    className="text-[10px] font-medium hover:opacity-80 cursor-pointer"
+                  >
+                    换一盘
+                  </button>
+                  <span className="opacity-45 text-[9px]" aria-hidden="true">
+                    |
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleRemoveImage}
+                    aria-label="删除图片"
+                    className="text-[10px] font-medium hover:opacity-80 cursor-pointer"
+                  >
+                    清空
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
-            {/* Hidden Input for Reselect */}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/jpg"
-              className="hidden"
-              onChange={handleInputChange}
-            />
-          </div>
-        )}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/jpg"
+            className="hidden"
+            onChange={handleInputChange}
+          />
+        </div>
 
-        {/* Daily Target Input：沿用卡片视觉风格，用户输入自己的每日目标热量 */}
-        <div className="mt-5 pt-5" style={{ borderTop: '1px solid #eef2ef' }}>
-          <label
-            htmlFor="daily-target-kcal"
-            className="block text-sm font-medium mb-2"
-            style={{ color: 'var(--text-primary)' }}
-          >
-            每日目标热量
-          </label>
-          <div className="flex items-center gap-2">
-            <input
-              id="daily-target-kcal"
-              type="number"
-              inputMode="numeric"
-              min={MIN_DAILY_TARGET_KCAL}
-              max={MAX_DAILY_TARGET_KCAL}
-              step={50}
-              value={dailyTargetKcal}
-              onChange={handleTargetChange}
-              className="w-full text-base py-2.5 px-3 rounded-lg border outline-none transition-colors focus:ring-2 focus:ring-[var(--primary-green)]/30"
+        {/* 5. 底部通透磨砂操作区（与图 1 保持一致） */}
+        <section className="absolute inset-x-0 bottom-0 z-20 px-4 pb-3 pt-1.5 flex flex-col gap-2">
+          {/* 拍摄规范轻胶囊 */}
+          <div className="flex items-center justify-center gap-1.5 flex-wrap">
+            <span
+              className="inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full text-[10px] font-medium"
               style={{
-                borderColor: '#e2e8e4',
-                backgroundColor: '#fafcfb',
+                backgroundColor: 'transparent',
+                border: '1px solid rgba(255, 255, 255, 0.5)',
                 color: 'var(--text-primary)',
               }}
-            />
-            <span
-              className="text-sm flex-shrink-0"
-              style={{ color: 'var(--text-secondary)' }}
             >
-              kcal
+              <span style={{ color: 'var(--brand-green)' }}>✓</span>
+              单人单盘（可多菜）
+            </span>
+            <span
+              className="inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full text-[10px] font-medium"
+              style={{
+                backgroundColor: 'transparent',
+                border: '1px solid rgba(255, 255, 255, 0.5)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <span style={{ color: 'var(--terracotta)' }}>✕</span>
+              多盘 / 遮挡
             </span>
           </div>
-          <p
-            className="text-xs mt-1.5 leading-relaxed"
-            style={{ color: 'var(--text-secondary)' }}
+
+          {/* 每日目标热量单行（参考图：透明填充 + 细描边，仅数值保留白色胶囊） */}
+          <div
+            className="flex items-center justify-between gap-3 px-3 py-1.5 rounded-2xl"
+            style={{
+              backgroundColor: 'transparent',
+              border: '1px solid rgba(255, 255, 255, 0.5)',
+            }}
           >
-            用于计算今日摄入占比，可随时修改。
-          </p>
-        </div>
-      </div>
-
-      {/* Action Button */}
-      <button
-        onClick={handleIdentify}
-        disabled={!selectedImage || isSubmitting}
-        className="w-full max-w-md py-3.5 rounded-xl text-base font-medium transition-all duration-200"
-        style={{
-          backgroundColor: selectedImage
-            ? 'var(--primary-green)'
-            : '#c8d5cc',
-          color: selectedImage ? '#ffffff' : 'rgba(255,255,255,0.7)',
-          borderRadius: '12px',
-          cursor: selectedImage && !isSubmitting ? 'pointer' : 'not-allowed',
-          boxShadow: selectedImage
-            ? '0 4px 12px rgba(111, 155, 123, 0.3)'
-            : 'none',
-          opacity: isSubmitting ? 0.7 : 1,
-        }}
-      >
-        {isSubmitting ? '识别中…' : '开始识别'}
-      </button>
-
-      {/* Disclaimer */}
-      <p
-        className="mt-6 text-xs text-center"
-        style={{ color: 'var(--text-secondary)' }}
-      >
-        AI 估算结果仅供饮食记录参考
-      </p>
-
-      {/* Toast Notification */}
-      {showToast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-8 left-1/2 -translate-x-1/2 px-5 py-3 rounded-xl text-sm font-medium shadow-lg animate-fade-in-up"
-          style={{
-            backgroundColor: 'var(--brand-green)',
-            color: '#ffffff',
-          }}
-        >
-          {toastMessage}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ================================================================== */
-/*  Step Progress Bar：与确认页 / 结果页视觉完全一致，当前停留在第 1 步     */
-/* ================================================================== */
-
-function UploadStepBar() {
-  const steps = [
-    { label: '上传照片', active: true },
-    { label: '确认信息', active: false },
-    { label: '查看结果', active: false },
-  ];
-
-  return (
-    <nav aria-label="记录步骤" className="mb-6 sm:mb-7">
-      <ol className="flex items-center justify-center gap-0">
-        {steps.map((step, i) => (
-          <li
-            key={step.label}
-            className="flex items-center"
-            aria-current={step.active ? 'step' : undefined}
-          >
-            {/* Circle + Label */}
-            <div className="flex flex-col items-center">
-              <div
-                className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold transition-colors"
-                style={{
-                  backgroundColor: step.active
-                    ? 'var(--primary-green)'
-                    : '#d4ddd7',
-                  color: step.active ? '#fff' : 'var(--text-secondary)',
-                }}
-              >
-                {i + 1}
-              </div>
+            <label
+              htmlFor="daily-target-kcal"
+              className="text-xs font-semibold whitespace-nowrap"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              每日目标热量
+            </label>
+            <div
+              className="flex items-center gap-1 px-3 py-1 rounded-full"
+              style={{
+                backgroundColor: 'rgba(252, 250, 244, 0.9)',
+                border: '1px solid rgba(255, 255, 255, 0.7)',
+                boxShadow: '0 1px 5px rgba(52, 50, 38, 0.08)',
+              }}
+            >
+              <input
+                id="daily-target-kcal"
+                type="number"
+                inputMode="numeric"
+                min={MIN_DAILY_TARGET_KCAL}
+                max={MAX_DAILY_TARGET_KCAL}
+                step={50}
+                value={dailyTargetKcal}
+                onChange={handleTargetChange}
+                className="w-14 text-right text-xs font-bold bg-transparent outline-none tabular-nums"
+                style={{ color: 'var(--text-primary)' }}
+              />
               <span
-                className="text-xs mt-1.5 whitespace-nowrap"
-                style={{
-                  color: step.active
-                    ? 'var(--text-primary)'
-                    : 'var(--text-secondary)',
-                  fontWeight: step.active ? 600 : 400,
-                }}
+                className="text-[10px] font-medium"
+                style={{ color: 'var(--text-secondary)' }}
               >
-                {step.label}
+                kcal
               </span>
             </div>
+          </div>
 
-            {/* Connector Line：第 1 步未完成，两条连接线均为未开始态灰色 */}
-            {i < steps.length - 1 && (
-              <div
-                className="w-12 sm:w-16 h-0.5 mx-2 mb-5"
-                style={{ backgroundColor: '#d4ddd7' }}
-                aria-hidden="true"
-              />
+          {/* 主行动按钮 */}
+          <button
+            type="button"
+            onClick={handleIdentify}
+            disabled={!selectedImage || isSubmitting}
+            className="w-full py-2 rounded-full text-[13px] font-semibold tracking-wide transition-all duration-200"
+            style={{
+              backgroundColor: selectedImage
+                ? 'var(--brand-green)'
+                : 'rgba(244, 240, 228, 0.85)',
+              color: selectedImage ? '#FAF7EE' : 'var(--text-secondary)',
+              border: selectedImage
+                ? '1px solid rgba(79, 90, 59, 0.9)'
+                : '1px solid rgba(255, 255, 255, 0.72)',
+              cursor: selectedImage && !isSubmitting ? 'pointer' : 'not-allowed',
+              boxShadow: selectedImage
+                ? '0 8px 22px rgba(79, 90, 59, 0.34)'
+                : '0 4px 12px rgba(52, 50, 38, 0.07)',
+              opacity: isSubmitting ? 0.75 : 1,
+            }}
+          >
+            {isSubmitting ? (
+              <span className="inline-flex items-center justify-center gap-2">
+                <span
+                  className="w-3.5 h-3.5 rounded-full border-2 border-[#FAF7EE] border-t-transparent animate-spin"
+                  aria-hidden="true"
+                />
+                <span>AI 识别中…</span>
+              </span>
+            ) : selectedImage ? (
+              '开始识别本餐热量'
+            ) : (
+              '轻触圆盘 · 给猫猫上餐'
             )}
-          </li>
-        ))}
-      </ol>
-    </nav>
+          </button>
+
+          {/* Slogan 轻置按钮下方 */}
+          <p
+            className="text-[10px] text-center tracking-widest font-medium"
+            style={{ color: 'rgba(45, 46, 37, 0.62)' }}
+          >
+            AI 识卡饭搭子
+          </p>
+        </section>
+
+        {/* Toast 错误提示 */}
+        {showToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-8 left-1/2 -translate-x-1/2 px-5 py-3 rounded-full text-sm font-medium shadow-lg animate-fade-in-up z-50 max-w-[90vw] text-center"
+            style={{
+              backgroundColor: 'var(--brand-green)',
+              color: '#FAF7EE',
+            }}
+          >
+            {toastMessage}
+          </div>
+        )}
+      </main>
+    </div>
   );
 }

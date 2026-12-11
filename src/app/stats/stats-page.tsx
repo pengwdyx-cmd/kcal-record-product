@@ -29,16 +29,9 @@ import {
   DEMO_TARGET_KCAL,
 } from './demo-data';
 
-/* ================================================================== */
-/*  统计页｜日期切换（周视图 / 月视图）+ 实际摄入 + 左右交替时间线      */
-/*  数据全部来自本机历史（工作流 2 真实结果与用户上传图片）              */
-/*  所有统计口径按「当前选中日期」计算，默认选中今天。                  */
-/* ================================================================== */
-
 interface StatsState {
   now: Date;
   history: MealRecord[];
-  /** URL 带 ?demo=1 时用内置虚拟数据，仅用于效果核对 */
   demo: boolean;
   demoCount: number;
 }
@@ -47,14 +40,10 @@ const WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
 
 export default function StatsPage() {
   const router = useRouter();
-  /** SSR 首屏不读本机存储，客户端挂载后再注入，避免 hydration 不一致 */
   const [state, setState] = useState<StatsState | null>(null);
-  /** 当前查看的日期；null 表示尚未挂载，回落到 state.now（今天） */
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
-  /** 月视图弹层 */
   const [monthOpen, setMonthOpen] = useState(false);
   const [monthCursor, setMonthCursor] = useState<Date | null>(null);
-  /** 随机文案：首屏用确定性兜底，挂载后由 useEffect 抽取 */
   const [catText, setCatText] = useState<string | null>(null);
 
   useEffect(() => {
@@ -74,7 +63,6 @@ export default function StatsPage() {
     });
   }, []);
 
-  /** 选中日期或其餐数变化时，从文案池随机抽一条（仅客户端执行） */
   useEffect(() => {
     if (!state) return;
     const sel = selectedDate ?? state.now;
@@ -82,7 +70,6 @@ export default function StatsPage() {
     setCatText(pickCatMessage(count));
   }, [state, selectedDate]);
 
-  /** 弹层打开时支持 Esc 关闭 */
   useEffect(() => {
     if (!monthOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -94,12 +81,16 @@ export default function StatsPage() {
 
   if (!state) {
     return (
-      <div className="min-h-screen" style={{ backgroundColor: 'var(--page-bg)' }}>
-        <div className="max-w-lg mx-auto px-4 pt-8">
+      <div className="phone-canvas-outer">
+      <div className="phone-canvas">
+        <div className="phone-canvas-scroll">
+        <div className="px-4 pt-8">
           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
             正在读取记录…
           </p>
         </div>
+        </div>
+      </div>
       </div>
     );
   }
@@ -128,59 +119,81 @@ export default function StatsPage() {
   };
 
   return (
-    <div className="min-h-screen" style={{ backgroundColor: 'var(--page-bg)' }}>
-      <div className="max-w-lg mx-auto px-4 pt-6 sm:pt-8 pb-32">
-        {/* Brand Header：与上传页 / 确认页 / 结果页一致 */}
-        <header className="flex items-center gap-2 mb-6">
-          <Link href="/" className="flex items-center gap-2">
-            <img
-              src="/brand-logo.png"
-              alt="拍案叫卡"
-              className="h-9 w-auto object-contain"
-            />
+    <div className="phone-canvas-outer">
+    <main className="phone-canvas">
+      <div className="phone-canvas-scroll">
+      <div className="px-4 pt-4 pb-28">
+        {/* Brand Header：与图 1 一致的 Snapcal 磨砂胶囊顶栏 */}
+        <header className="flex items-center justify-between mb-4">
+          <Link
+            href="/"
+            className="frosted-pill flex items-center gap-1.5 pl-2.5 pr-3.5 py-1.5 rounded-full"
+          >
             <span
-              className="text-lg font-semibold"
-              style={{ color: 'var(--brand-green)' }}
+              className="w-[22px] h-[22px] rounded-full flex items-center justify-center flex-shrink-0"
+              style={{ backgroundColor: 'var(--terracotta)' }}
+              aria-hidden="true"
             >
-              拍案叫卡
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#FAF7EE"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M14.5 4h-5l-1.5 1.5h-3A1.5 1.5 0 0 0 2.5 7v10A1.5 1.5 0 0 0 4 18.5h16a1.5 1.5 0 0 0 1.5-1.5v-10A1.5 1.5 0 0 0 20 5.5h-3L14.5 4z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+            </span>
+            <span
+              className="text-[13px] font-bold tracking-tight"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              Snapcal
             </span>
           </Link>
         </header>
 
-        {/* 最上面：猫头趣味会话框，文案按所选日期的餐数从文案池随机抽一条 */}
+        {/* 真实搞笑猫圆形头像框 + 磨砂对话气泡 */}
         <CatBubble
           message={catText ?? catMessage(dayRecords.length)}
           catId={catId}
         />
 
-        {/* 日期标题：点击打开整月日历；右侧提供回到今天 / 月视图入口 */}
-        <div className="mt-7 flex items-start justify-between gap-3">
+        {/* 日期标题 */}
+        <div className="mt-5 flex items-start justify-between gap-3">
           <button
             type="button"
             onClick={openMonth}
-            className="text-left"
+            className="text-left cursor-pointer"
             aria-label="打开整月日历选择日期"
           >
             <h1
-              className="text-xl font-semibold"
+              className="text-lg font-semibold tracking-tight"
               style={{ color: 'var(--text-primary)' }}
             >
               {formatDateLabel(selected)}
             </h1>
             <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
               {isToday ? '今天的进食记录' : `${selected.getMonth() + 1}月${selected.getDate()}日 的记录`}
-              <span className="ml-1.5 underline" style={{ color: 'var(--primary-green)' }}>
+              <span
+                className="ml-1.5 underline underline-offset-2 font-medium"
+                style={{ color: 'var(--brand-green)' }}
+              >
                 查看整月
               </span>
             </p>
           </button>
-          <div className="flex items-center gap-3 pt-1 flex-shrink-0">
+          <div className="flex items-center gap-2.5 pt-1 flex-shrink-0">
             {!isToday && (
               <button
                 type="button"
                 onClick={backToToday}
-                className="text-xs underline"
-                style={{ color: 'var(--primary-green)' }}
+                className="frosted-pill text-xs font-semibold px-3 py-1.5 rounded-full cursor-pointer"
+                style={{ color: 'var(--brand-green)' }}
               >
                 回到今天
               </button>
@@ -189,16 +202,11 @@ export default function StatsPage() {
               type="button"
               onClick={openMonth}
               aria-label="打开月视图日历"
-              className="w-9 h-9 rounded-lg flex items-center justify-center"
-              style={{
-                backgroundColor: 'var(--card-bg)',
-                boxShadow: 'var(--card-shadow)',
-                border: '1px solid #eef2ef',
-              }}
+              className="frosted-pill w-8 h-8 rounded-xl flex items-center justify-center cursor-pointer transition-opacity hover:opacity-85"
             >
               <svg
-                width="18"
-                height="18"
+                width="15"
+                height="15"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="var(--brand-green)"
@@ -214,7 +222,7 @@ export default function StatsPage() {
           </div>
         </div>
 
-        {/* 周历：点击任意一天即可切换统计口径；有记录的日子打点 */}
+        {/* 周历 */}
         <WeekStrip
           now={now}
           selected={selected}
@@ -222,35 +230,35 @@ export default function StatsPage() {
           onSelect={pickDate}
         />
 
-        {/* 所选日期的实际摄入 */}
-        <section
-          className="rounded-2xl p-5 mb-7"
-          style={{
-            backgroundColor: 'var(--card-bg)',
-            boxShadow: 'var(--card-shadow)',
-            borderRadius: '16px',
-          }}
-        >
+        {/* 所选日期的实际摄入磨砂主卡 */}
+        <section className="frosted-card relative rounded-[20px] p-4 mb-5 overflow-hidden">
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                {isToday
-                  ? '今日实际摄入'
-                  : `${selected.getMonth() + 1}月${selected.getDate()}日 实际摄入`}
-              </p>
+              <div className="flex items-center gap-1.5">
+                <span
+                  className="w-2 h-2 rounded-full"
+                  style={{ backgroundColor: 'var(--terracotta)' }}
+                  aria-hidden="true"
+                />
+                <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  {isToday
+                    ? '今日实际摄入'
+                    : `${selected.getMonth() + 1}月${selected.getDate()}日 实际摄入`}
+                </p>
+              </div>
               <p
-                className="text-4xl font-semibold mt-1"
+                className="text-3xl font-bold mt-1 tabular-nums tracking-tight"
                 style={{ color: 'var(--brand-green)' }}
               >
                 {fmtKcal(totalKcal)}{' '}
                 <span
-                  className="text-base font-normal"
+                  className="text-sm font-normal"
                   style={{ color: 'var(--text-secondary)' }}
                 >
                   kcal
                 </span>
               </p>
-              <p className="text-xs mt-3" style={{ color: 'var(--text-secondary)' }}>
+              <p className="text-xs mt-2" style={{ color: 'var(--text-secondary)' }}>
                 {target && target > 0
                   ? `目标 ${fmtKcal(target)} kcal · 已达成 ${Math.round(ratio * 100)}%`
                   : `当天共记录 ${dayRecords.length} 餐`}
@@ -260,11 +268,11 @@ export default function StatsPage() {
           </div>
         </section>
 
-        {/* 时间线：只显示所选日期的记录，与上方数字口径一致 */}
+        {/* 时间线 */}
         <section>
-          <div className="flex items-baseline justify-between mb-5">
+          <div className="flex items-baseline justify-between mb-4">
             <h2
-              className="text-base font-semibold"
+              className="text-sm font-semibold"
               style={{ color: 'var(--text-primary)' }}
             >
               {isToday ? '今日记录' : `${selected.getMonth() + 1}月${selected.getDate()}日 记录`}
@@ -275,13 +283,8 @@ export default function StatsPage() {
           </div>
           {dayRecords.length === 0 ? (
             <div
-              className="rounded-2xl p-6 text-center text-sm"
-              style={{
-                backgroundColor: 'var(--card-bg)',
-                boxShadow: 'var(--card-shadow)',
-                borderRadius: '16px',
-                color: 'var(--text-secondary)',
-              }}
+              className="frosted-card rounded-[24px] p-6 text-center text-sm leading-relaxed"
+              style={{ color: 'var(--text-secondary)' }}
             >
               这一天还没有记录。点上面的日期切换查看，或点右下角的加号新增一餐。
             </div>
@@ -290,7 +293,6 @@ export default function StatsPage() {
           )}
         </section>
 
-        {/* 演示模式下把虚拟数据与记录的餐食逐条写出来，方便核对效果 */}
         {demo && (
           <DemoDataCard
             now={selected}
@@ -301,24 +303,26 @@ export default function StatsPage() {
           />
         )}
       </div>
+      </div>
 
-      {/* 悬浮加号：跳上传页新增餐食，位置跟随内容列右侧 */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 pointer-events-none">
+      {/* 悬浮加号 */}
+      <div className="absolute inset-x-0 bottom-0 z-40 pointer-events-none">
         <div className="max-w-lg mx-auto px-4 pb-7 flex justify-end">
           <button
             type="button"
             onClick={() => router.push('/')}
             aria-label="新增餐食"
-            className="pointer-events-auto w-14 h-14 rounded-full flex items-center justify-center transition-transform hover:scale-105"
+            className="pointer-events-auto w-12 h-12 rounded-full flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer"
             style={{
               backgroundColor: 'var(--brand-green)',
-              color: '#ffffff',
-              boxShadow: '0 6px 20px rgba(49, 92, 69, 0.32)',
+              color: '#FAF7EE',
+              border: '2px solid rgba(250, 247, 238, 0.78)',
+              boxShadow: '0 8px 24px rgba(79, 90, 59, 0.36)',
             }}
           >
             <svg
-              width="24"
-              height="24"
+              width="20"
+              height="20"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -333,7 +337,6 @@ export default function StatsPage() {
         </div>
       </div>
 
-      {/* 月视图日历弹层 */}
       {monthOpen && monthCursor && (
         <MonthCalendar
           cursor={monthCursor}
@@ -346,6 +349,7 @@ export default function StatsPage() {
           onToday={backToToday}
         />
       )}
+    </main>
     </div>
   );
 }
@@ -354,29 +358,19 @@ export default function StatsPage() {
 /*  Sub-components                                                     */
 /* ================================================================== */
 
-/** 猫头 + 对话气泡 */
 function CatBubble({ message, catId }: { message: string; catId: number }) {
   return (
-    <div className="flex items-end gap-3">
+    <div className="flex items-end gap-2.5">
       <CatAvatar catId={catId} />
-      <div
-        className="relative flex-1 rounded-2xl p-4"
-        style={{
-          backgroundColor: 'var(--card-bg)',
-          boxShadow: 'var(--card-shadow)',
-          borderRadius: '16px',
-        }}
-      >
-        {/* 气泡小尾巴 */}
-        <span
-          className="absolute -left-1 top-6 w-3 h-3 rotate-45"
-          style={{ backgroundColor: 'var(--card-bg)' }}
-        />
-        <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+      <div className="frosted-card relative flex-1 rounded-[20px] p-3">
+        <p
+          className="text-[11px] font-semibold tracking-wide"
+          style={{ color: 'var(--terracotta)' }}
+        >
           本猫有话说
         </p>
         <p
-          className="text-sm leading-relaxed mt-1 relative"
+          className="text-[13px] leading-relaxed mt-1 relative"
           style={{ color: 'var(--text-primary)' }}
         >
           {message}
@@ -386,28 +380,32 @@ function CatBubble({ message, catId }: { message: string; catId: number }) {
   );
 }
 
-/** 猫头：用户提供的真实猫贴纸（public/cats/），每新增一餐随机换一只 */
+/** 保留用户 26 只真实搞笑猫贴纸（public/cats/），用双层暖陶土圆盘框包裹 */
 function CatAvatar({ catId }: { catId: number }) {
   return (
     <div
-      className="w-16 h-16 rounded-full flex-shrink-0 overflow-hidden flex items-center justify-center"
+      className="w-14 h-14 rounded-full flex-shrink-0 p-[3px]"
       style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #eef2ef',
+        backgroundColor: 'rgba(250, 247, 238, 0.92)',
+        border: '2px solid rgba(194, 106, 75, 0.55)',
         boxShadow: 'var(--card-shadow)',
       }}
     >
-      <img
-        src={catSrc(catId)}
-        alt="今日值班猫"
-        className="w-full h-full object-contain"
-        style={{ padding: '3px' }}
-      />
+      <div
+        className="w-full h-full rounded-full overflow-hidden flex items-center justify-center"
+        style={{ backgroundColor: 'rgba(242, 236, 222, 0.85)' }}
+      >
+        <img
+          src={catSrc(catId)}
+          alt="今日值班猫"
+          className="w-full h-full object-contain"
+          style={{ padding: '2px' }}
+        />
+      </div>
     </div>
   );
 }
 
-/** 周历条：周一到周日，点击任一天切换统计口径 */
 function WeekStrip({
   now,
   selected,
@@ -423,7 +421,7 @@ function WeekStrip({
   const selectedKey = localDateKey(selected);
   const recordedDays = new Set(history.map((r) => r.date));
   return (
-    <div className="flex justify-between my-5">
+    <div className="frosted-card flex justify-between my-4 px-2.5 py-2.5 rounded-[20px]">
       {weekDays(selected).map((d, i) => {
         const key = localDateKey(d);
         const isTodayCell = key === todayKey;
@@ -436,19 +434,26 @@ function WeekStrip({
             onClick={() => onSelect(d)}
             aria-label={`查看${d.getMonth() + 1}月${d.getDate()}日记录`}
             aria-pressed={isSelected}
-            className="flex flex-col items-center gap-1.5 cursor-pointer"
+            className="flex flex-col items-center gap-1 cursor-pointer"
           >
-            <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+            <span
+              className="text-[11px] font-medium"
+              style={{
+                color: isTodayCell
+                  ? 'var(--terracotta)'
+                  : 'var(--text-secondary)',
+              }}
+            >
               {isTodayCell ? '今' : WEEKDAY_LABELS[i]}
             </span>
             <div
-              className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-medium"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold transition-colors tabular-nums"
               style={{
                 backgroundColor: isSelected ? 'var(--brand-green)' : 'transparent',
-                color: isSelected ? '#ffffff' : 'var(--text-primary)',
+                color: isSelected ? '#FAF7EE' : 'var(--text-primary)',
                 border:
                   isTodayCell && !isSelected
-                    ? '1px solid var(--primary-green)'
+                    ? '1.5px solid var(--terracotta)'
                     : '1px solid transparent',
               }}
             >
@@ -457,7 +462,7 @@ function WeekStrip({
             <span
               className="w-1.5 h-1.5 rounded-full"
               style={{
-                backgroundColor: hasRecord ? 'var(--primary-green)' : 'transparent',
+                backgroundColor: hasRecord ? 'var(--terracotta)' : 'transparent',
               }}
             />
           </button>
@@ -467,14 +472,13 @@ function WeekStrip({
   );
 }
 
-/** 圆环进度：比例来自「所选日期摄入 / 目标」，无目标时不显示进度只保留碗 */
 function ProgressRing({ ratio }: { ratio: number }) {
   const r = 32;
   const circumference = 2 * Math.PI * r;
   const pct = Math.min(1, Math.max(0, ratio));
   return (
-    <svg width="88" height="88" viewBox="0 0 88 88" className="flex-shrink-0">
-      <circle cx="44" cy="44" r={r} fill="none" stroke="#eef2ef" strokeWidth="8" />
+    <svg width="76" height="76" viewBox="0 0 88 88" className="flex-shrink-0">
+      <circle cx="44" cy="44" r={r} fill="none" stroke="rgba(107, 122, 79, 0.16)" strokeWidth="8" />
       <circle
         cx="44"
         cy="44"
@@ -487,7 +491,6 @@ function ProgressRing({ ratio }: { ratio: number }) {
         strokeDashoffset={circumference * (1 - pct)}
         transform="rotate(-90 44 44)"
       />
-      {/* 小碗图标，呼应参考图的中心元素 */}
       <g transform="translate(44 46)">
         <path
           d="M-13 -2 h26 a13 13 0 0 1 -26 0 z"
@@ -495,24 +498,23 @@ function ProgressRing({ ratio }: { ratio: number }) {
         />
         <path
           d="M-16 -3 h32"
-          stroke="var(--brand-green)"
-          strokeWidth="2"
+          stroke="var(--terracotta)"
+          strokeWidth="2.2"
           strokeLinecap="round"
         />
         <path
           d="M-4 -9 c0 2 -2 3 -2 5 M4 -11 c0 2 -2 3 -2 5"
           fill="none"
-          stroke="var(--brand-green)"
+          stroke="var(--terracotta)"
           strokeWidth="1.6"
           strokeLinecap="round"
-          opacity="0.55"
+          opacity="0.72"
         />
       </g>
     </svg>
   );
 }
 
-/** 整月日历弹层：可切换月份、点任意一天查看该天统计；有记录的日子打点 */
 function MonthCalendar({
   cursor,
   selected,
@@ -535,30 +537,29 @@ function MonthCalendar({
   const cells = monthGrid(cursor);
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center px-4"
-      style={{ backgroundColor: 'rgba(17, 34, 24, 0.42)' }}
+      className="absolute inset-0 z-50 flex items-center justify-center px-4 backdrop-blur-sm"
+      style={{ backgroundColor: 'rgba(37, 36, 28, 0.44)' }}
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="选择日期查看统计"
-        className="w-full max-w-sm rounded-2xl p-5"
+        className="w-full max-w-sm rounded-3xl p-5"
         style={{
-          backgroundColor: 'var(--card-bg)',
-          boxShadow: 'var(--card-shadow)',
-          borderRadius: '16px',
+          backgroundColor: 'rgba(250, 247, 238, 0.96)',
+          boxShadow: '0 18px 48px rgba(52, 48, 35, 0.2)',
+          border: '1px solid var(--card-border)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 月份切换 + 关闭 */}
         <div className="flex items-center justify-between mb-4">
           <button
             type="button"
             onClick={() => onChangeMonth(addMonths(cursor, -1))}
             aria-label="上一个月"
-            className="w-8 h-8 rounded-lg flex items-center justify-center"
-            style={{ backgroundColor: '#f2f7f3' }}
+            className="w-8 h-8 rounded-xl flex items-center justify-center cursor-pointer"
+            style={{ backgroundColor: 'var(--surface-soft)' }}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--brand-green)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M15 18l-6-6 6-6" />
@@ -572,8 +573,8 @@ function MonthCalendar({
               type="button"
               onClick={() => onChangeMonth(addMonths(cursor, 1))}
               aria-label="下一个月"
-              className="w-8 h-8 rounded-lg flex items-center justify-center"
-              style={{ backgroundColor: '#f2f7f3' }}
+              className="w-8 h-8 rounded-xl flex items-center justify-center cursor-pointer"
+              style={{ backgroundColor: 'var(--surface-soft)' }}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--brand-green)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M9 18l6-6-6-6" />
@@ -583,8 +584,8 @@ function MonthCalendar({
               type="button"
               onClick={onClose}
               aria-label="关闭日历"
-              className="w-8 h-8 rounded-lg flex items-center justify-center"
-              style={{ backgroundColor: '#f2f7f3' }}
+              className="w-8 h-8 rounded-xl flex items-center justify-center cursor-pointer"
+              style={{ backgroundColor: 'var(--surface-soft)' }}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M18 6L6 18M6 6l12 12" />
@@ -593,7 +594,6 @@ function MonthCalendar({
           </div>
         </div>
 
-        {/* 星期表头 */}
         <div className="grid grid-cols-7 mb-2">
           {WEEKDAY_LABELS.map((label) => (
             <div
@@ -606,7 +606,6 @@ function MonthCalendar({
           ))}
         </div>
 
-        {/* 6 行 × 7 列日期格 */}
         <div className="grid grid-cols-7 gap-y-1">
           {cells.map((d, i) => {
             if (!d) return <div key={`empty-${i}`} />;
@@ -621,13 +620,13 @@ function MonthCalendar({
                 onClick={() => onPick(d)}
                 aria-label={`${d.getMonth() + 1}月${d.getDate()}日${hasRecord ? '，有记录' : ''}`}
                 aria-pressed={isSelected}
-                className="h-10 rounded-lg flex flex-col items-center justify-center text-xs cursor-pointer"
+                className="h-10 rounded-xl flex flex-col items-center justify-center text-xs cursor-pointer tabular-nums"
                 style={{
                   backgroundColor: isSelected ? 'var(--brand-green)' : 'transparent',
-                  color: isSelected ? '#ffffff' : 'var(--text-primary)',
+                  color: isSelected ? '#FAF7EE' : 'var(--text-primary)',
                   border:
                     isTodayCell && !isSelected
-                      ? '1px solid var(--primary-green)'
+                      ? '1.5px solid var(--terracotta)'
                       : '1px solid transparent',
                 }}
               >
@@ -637,8 +636,8 @@ function MonthCalendar({
                   style={{
                     backgroundColor: hasRecord
                       ? isSelected
-                        ? '#ffffff'
-                        : 'var(--primary-green)'
+                        ? '#FAF7EE'
+                        : 'var(--terracotta)'
                       : 'transparent',
                   }}
                 />
@@ -647,13 +646,12 @@ function MonthCalendar({
           })}
         </div>
 
-        {/* 底部：图例 + 回到今天 */}
         <div
           className="mt-4 pt-3 flex items-center justify-between"
-          style={{ borderTop: '1px solid #eef2ef' }}
+          style={{ borderTop: '1px dashed var(--hairline)' }}
         >
           <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-            带小圆点的日子有记录
+            带暖色圆点的日子有记录
           </span>
           <button
             type="button"
@@ -661,8 +659,8 @@ function MonthCalendar({
               onToday();
               onClose();
             }}
-            className="text-xs underline"
-            style={{ color: 'var(--primary-green)' }}
+            className="text-xs font-medium underline underline-offset-2 cursor-pointer"
+            style={{ color: 'var(--brand-green)' }}
           >
             回到今天
           </button>
@@ -672,15 +670,14 @@ function MonthCalendar({
   );
 }
 
-/** 时间线：中轴线 + 左右交替的餐食卡片 */
 function Timeline({ records }: { records: MealRecord[] }) {
   return (
     <div className="relative mt-1">
       <div
         className="absolute left-1/2 top-2 bottom-2 w-px -translate-x-1/2"
-        style={{ backgroundColor: '#dfe8e1' }}
+        style={{ backgroundColor: 'rgba(115, 108, 86, 0.35)' }}
       />
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-4">
         {records.map((record, index) => (
           <TimelineItem
             key={record.id}
@@ -711,69 +708,67 @@ function TimelineItem({
       className="relative flex"
       style={{ justifyContent: side === 'left' ? 'flex-start' : 'flex-end' }}
     >
-      {/* 中轴连接点 */}
       <span
-        className="absolute left-1/2 top-7 -translate-x-1/2 z-20 w-3 h-3 rounded-full"
+        className="absolute left-1/2 top-5 -translate-x-1/2 z-20 w-3 h-3 rounded-full"
         style={{
-          backgroundColor: 'var(--primary-green)',
-          boxShadow: '0 0 0 3px var(--page-bg)',
+          backgroundColor: 'var(--terracotta)',
+          boxShadow: '0 0 0 3px rgba(250, 247, 238, 0.85)',
         }}
       />
-      {/* 横向连接线 */}
       <span
-        className="absolute top-[31px] h-px w-[12%]"
+        className="absolute top-[23px] h-px w-[12%]"
         style={{
           ...(side === 'left' ? { right: '50%' } : { left: '50%' }),
-          backgroundColor: '#dfe8e1',
+          backgroundColor: 'rgba(115, 108, 86, 0.35)',
         }}
       />
       <div className={`relative z-10 w-[46%] ${side === 'left' ? 'pr-1' : 'pl-1'}`}>
-        <div
-          className="rounded-xl p-2.5 flex items-center gap-2.5"
-          style={{
-            backgroundColor: 'var(--card-bg)',
-            boxShadow: 'var(--card-shadow)',
-          }}
-        >
+        <div className="frosted-card rounded-[18px] p-2 flex items-center gap-2">
+          {/* 圆形小盘子餐食缩略图，呼应首页大圆盘 */}
           <div
-            className="w-12 h-12 rounded-lg overflow-hidden flex-shrink-0 flex items-center justify-center"
-            style={{ backgroundColor: '#eef2ef' }}
+            className="w-10 h-10 rounded-full overflow-hidden flex-shrink-0 flex items-center justify-center p-[2px]"
+            style={{
+              backgroundColor: 'rgba(250, 247, 238, 0.9)',
+              border: '1.5px solid rgba(194, 106, 75, 0.5)',
+            }}
           >
-            {record.image ? (
-              <img
-                src={record.image}
-                alt={name}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="var(--text-secondary)"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M3 11h18a9 9 0 0 1 -18 0z" />
-                <path d="M2 11h20" />
-                <path d="M9 7c0-1.5-1-1.5-1-3 M14 7c0-1.5-1-1.5-1-3" />
-              </svg>
-            )}
+            <div className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
+              {record.image ? (
+                <img
+                  src={record.image}
+                  alt={name}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="var(--text-secondary)"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M3 11h18a9 9 0 0 1 -18 0z" />
+                  <path d="M2 11h20" />
+                  <path d="M9 7c0-1.5-1-1.5-1-3 M14 7c0-1.5-1-1.5-1-3" />
+                </svg>
+              )}
+            </div>
           </div>
           <div className="min-w-0 flex-1">
             <p
-              className="text-xs font-medium leading-snug break-words"
+              className="text-xs font-semibold leading-snug break-words"
               style={{ color: 'var(--text-primary)' }}
             >
               {name}
             </p>
-            <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+            <p className="text-[10px] mt-0.5 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
               {stamp}
             </p>
             <p
-              className="text-sm font-semibold mt-1"
+              className="text-[13px] font-bold mt-0.5 tabular-nums"
               style={{ color: 'var(--brand-green)' }}
             >
               {fmtKcal(record.kcal)} kcal
@@ -785,7 +780,6 @@ function TimelineItem({
   );
 }
 
-/** 演示数据明细：仅 ?demo=1 时渲染，把虚拟数值与记录的餐食逐条写出来 */
 function DemoDataCard({
   now,
   history,
@@ -799,18 +793,10 @@ function DemoDataCard({
   totalKcal: number;
   target: number | null;
 }) {
-  // 明细按时间正序（早 → 晚）列出，与上方时间线的「由近到远」互补
   const list = [...history].reverse();
   const pct = target && target > 0 ? Math.round((totalKcal / target) * 100) : null;
   return (
-    <section
-      className="mt-8 rounded-2xl p-4"
-      style={{
-        backgroundColor: '#f2f7f3',
-        border: '1px solid #dce9df',
-        borderRadius: '16px',
-      }}
-    >
+    <section className="frosted-card mt-8 rounded-[22px] p-4">
       <p className="text-xs font-semibold" style={{ color: 'var(--brand-green)' }}>
         演示数据 · 仅用于核对效果
       </p>
@@ -869,11 +855,11 @@ function DemoDataCard({
           <Link
             key={n}
             href={`/stats?demo=1&meals=${n}`}
-            className="text-[11px] px-2 py-1 rounded-full"
+            className="text-[11px] px-2.5 py-1 rounded-full"
             style={{
-              backgroundColor: n === demoCount ? 'var(--brand-green)' : '#ffffff',
-              color: n === demoCount ? '#ffffff' : 'var(--text-primary)',
-              border: '1px solid #dce9df',
+              backgroundColor: n === demoCount ? 'var(--brand-green)' : 'rgba(255, 255, 255, 0.72)',
+              color: n === demoCount ? '#FAF7EE' : 'var(--text-primary)',
+              border: '1px solid var(--hairline)',
             }}
           >
             {n} 餐
@@ -881,8 +867,8 @@ function DemoDataCard({
         ))}
         <Link
           href="/stats"
-          className="text-[11px] underline ml-auto"
-          style={{ color: 'var(--primary-green)' }}
+          className="text-[11px] underline underline-offset-2 ml-auto font-medium"
+          style={{ color: 'var(--brand-green)' }}
         >
           查看真实记录
         </Link>

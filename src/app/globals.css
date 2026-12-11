@@ -11,7 +11,7 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary: var(--primary-green);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
   --color-chart-5: var(--chart-5);
@@ -55,52 +55,63 @@
 }
 
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --radius: 0.75rem;
+  --background: oklch(0.88 0.02 92);
+  --foreground: oklch(0.22 0.015 95);
+  --card: oklch(0.978 0.012 88);
+  --card-foreground: oklch(0.22 0.015 95);
+  --popover: oklch(0.978 0.012 88);
+  --popover-foreground: oklch(0.22 0.015 95);
+  --primary: oklch(0.41 0.05 118);
+  --primary-foreground: oklch(0.985 0.008 88);
+  --secondary: oklch(0.935 0.018 88);
+  --secondary-foreground: oklch(0.25 0.02 100);
+  --muted: oklch(0.935 0.018 88);
+  --muted-foreground: oklch(0.52 0.018 90);
+  --accent: oklch(0.935 0.018 88);
+  --accent-foreground: oklch(0.25 0.02 100);
+  --destructive: oklch(0.54 0.14 35);
+  --border: oklch(0.86 0.02 88);
+  --input: oklch(0.86 0.02 88);
+  --ring: oklch(0.52 0.055 118);
   --chart-5: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-1: oklch(0.646 0.222 41.116);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar: oklch(0.978 0.012 88);
+  --sidebar-foreground: oklch(0.22 0.015 95);
+  --sidebar-primary: oklch(0.41 0.05 118);
+  --sidebar-primary-foreground: oklch(0.985 0.008 88);
+  --sidebar-accent: oklch(0.935 0.018 88);
+  --sidebar-accent-foreground: oklch(0.25 0.02 100);
+  --sidebar-border: oklch(0.86 0.02 88);
+  --sidebar-ring: oklch(0.52 0.055 118);
 
-  /* Calorie Tracker Design Tokens */
-  --brand-green: #315C45;
-  --primary-green: #6F9B7B;
-  --page-bg: #F5F8F5;
-  --card-bg: #FFFFFF;
-  --text-primary: #25332B;
-  --text-secondary: #829087;
-  --warm-accent: #F3EBD9;
-  --card-shadow: 0 4px 24px rgba(49, 92, 69, 0.08);
-  --card-shadow-hover: 0 8px 32px rgba(49, 92, 69, 0.12);
-  --pending-bg: #FFF8E7;
-  --pending-border: #F5E6B8;
-  --pending-text: #8B6914;
+  /* Snapcal 灰绿燕麦水粉手账风 Design Tokens */
+  --brand-green: #4F5A3B;
+  --primary-green: #6B7A4F;
+  --page-bg: #D5D2BD;
+  --card-bg: #FAF7EE;
+  --card-frosted: rgba(250, 247, 238, 0.78);
+  --card-border: rgba(255, 255, 255, 0.72);
+  --hairline: rgba(128, 122, 98, 0.18);
+  --surface-soft: rgba(242, 236, 222, 0.72);
+  --text-primary: #2D2E25;
+  --text-secondary: #686557;
+  --warm-accent: rgba(239, 231, 212, 0.78);
+  --terracotta: #C26A4B;
+  --terracotta-soft: rgba(194, 106, 75, 0.14);
+  --ochre: #DFB858;
+  --lilac: #9E95B8;
+  --danger-bg: rgba(250, 240, 236, 0.88);
+  --danger-border: rgba(217, 152, 132, 0.55);
+  --danger-text: #A6442C;
+  --card-shadow: 0 8px 26px rgba(58, 54, 40, 0.09), 0 1px 2px rgba(58, 54, 40, 0.05);
+  --card-shadow-hover: 0 12px 32px rgba(58, 54, 40, 0.13);
+  --pending-bg: rgba(232, 199, 110, 0.26);
+  --pending-border: rgba(212, 174, 84, 0.65);
+  --pending-text: #8C6118;
 }
 
 .dark {
@@ -148,7 +159,96 @@
 
 body {
   @apply font-sans;
-  background-color: #F5F8F5;
+  background-color: var(--page-bg);
+  color: var(--text-primary);
+}
+
+/* 9:16 手机画布外框：确认页 / 结果页 / 统计页与上传页共用同一画布尺寸，
+   桌面端等比缩放居中，底图只铺在画布内、不再横向铺满整个浏览器窗口 */
+.phone-canvas-outer {
+  min-height: 100dvh;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #E9E4D4;
+  background-image: radial-gradient(
+    ellipse at 50% 40%,
+    rgba(255, 252, 244, 0.55) 0%,
+    rgba(233, 228, 212, 0) 70%
+  );
+}
+
+.phone-canvas {
+  position: relative;
+  width: 100%;
+  max-width: 430px;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: #D5D2BD;
+  background-image: url('/gouache/paper-bg.webp');
+  background-size: cover;
+  background-position: center top;
+}
+
+.phone-canvas-scroll {
+  height: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.phone-canvas-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .phone-canvas-outer {
+    padding: 1.25rem 1rem;
+  }
+  .phone-canvas {
+    height: min(880px, calc(100dvh - 2.5rem));
+    width: auto;
+    aspect-ratio: 9 / 16;
+    border-radius: 30px;
+    box-shadow: 0 24px 60px rgba(64, 59, 43, 0.2);
+  }
+}
+
+/* 确认页 / 结果页 / 统计页共享的水粉手账纸纹底景（与上传页同源画布） */
+.gouache-paper-page {
+  background-color: #D5D2BD;
+  background-image: url('/gouache/paper-bg.webp');
+  background-size: cover;
+  background-position: center top;
+  background-attachment: fixed;
+}
+
+/* 统一半透明磨砂手账卡片（与上传页底栏同材质） */
+.frosted-card {
+  background-color: var(--card-frosted);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+}
+
+/* 统一顶部磨砂胶囊 */
+.frosted-pill {
+  background-color: rgba(250, 247, 238, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.68);
+  box-shadow: 0 4px 14px rgba(52, 50, 38, 0.08);
+}
+
+/* 隐藏数字输入框默认上下箭头 */
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'] {
+  -moz-appearance: textfield;
 }
 
 @keyframes fadeInScale {
@@ -179,4 +279,13 @@ body {
 
 .animate-fade-in-up {
   animation: fadeInUp 0.3s ease forwards;
+}
+
+@keyframes scanSweep {
+  0% { transform: translateY(-120%); opacity: 0.2; }
+  50% { opacity: 0.9; }
+  100% { transform: translateY(240%); opacity: 0.2; }
+}
+.scan-sweep {
+  animation: scanSweep 2.0s ease-in-out infinite;
 }

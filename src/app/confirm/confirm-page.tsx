@@ -28,10 +28,6 @@ import {
 } from './confirm-data';
 import { appendCozeRun } from '@/lib/coze-runs';
 
-/* ================================================================== */
-/*  Props：数据由 confirm/page.tsx（数据接入点）注入                    */
-/* ================================================================== */
-
 interface ConfirmPageProps {
   /** 工作流 1 结束节点输出字段 meal_image */
   mealImage: string;
@@ -40,15 +36,6 @@ interface ConfirmPageProps {
   /** 上传页用户输入的目标热量（来自 sessionStorage，非工作流 1 字段） */
   initialDailyTargetKcal: number;
 }
-
-/* ================================================================== */
-/*  「需要确认」的 UI 标记                                             */
-/*                                                                    */
-/*  是否高亮完全由工作流 1 的真实布尔字段决定：                        */
-/*    method_needs_confirm / name_needs_confirm / weight_needs_confirm  */
-/*  下面的 Set 只记录「用户本次是否点过确认」这一 UI 状态，              */
-/*  不写入、不替代、不重命名 confirmation_dishes 里的任何业务字段。     */
-/* ================================================================== */
 
 function methodKey(dishId: string): string {
   return `${dishId}::method`;
@@ -66,22 +53,16 @@ function weightKey(dishId: string, index: number): string {
   return `${dishId}::ing::${index}::weight`;
 }
 
-/** 空输入不写入，避免把 number 字段变成 NaN／0 或破坏结构 */
 function parseNumberInput(raw: string): number | null {
   if (raw.trim() === '') return null;
   const value = Number(raw);
   return Number.isFinite(value) ? value : null;
 }
 
-/**
- * 工作流 1 用 -1（或任意负数）作为「未匹配到油量规则」的哨兵值，
- * 并置 oil_rule_found=false。它不是真实油量，不能当作数值展示给用户。
- */
 function isOilMissingValue(value: number): boolean {
   return !Number.isFinite(value) || value < 0;
 }
 
-/** 该菜品的油量是否需要人工确认（未匹配规则，或区间存在哨兵值） */
 function isOilMissingDish(dish: ConfirmationDish): boolean {
   return (
     !dish.oil_rule_found ||
@@ -90,14 +71,6 @@ function isOilMissingDish(dish: ConfirmationDish): boolean {
   );
 }
 
-/**
- * 待确认数量口径 = 页面上带「确认」按钮的 UI 项数量，逐项一一对应：
- *   1) 做法       —— 1 项
- *   2) 建议油量   —— 1 项（未匹配到油量规则时）
- *   3) 每个食材行 —— 1 项（一行只有一个确认按钮，同时确认名称与重量）
- * 旧实现按「字段」数（name_needs_confirm + weight_needs_confirm 分开算），
- * 与页面上一行一个按钮的视觉数量不一致，导致卡片徽标对不齐。
- */
 function getPendingCount(
   dish: ConfirmationDish,
   confirmedKeys: ReadonlySet<string>
@@ -127,25 +100,15 @@ function getPendingCount(
   return count;
 }
 
-/* ================================================================== */
-/*  Component                                                          */
-/* ================================================================== */
-
 export default function ConfirmPage({
   mealImage,
   initialConfirmationDishes,
   initialDailyTargetKcal,
 }: ConfirmPageProps) {
   const router = useRouter();
-  /**
-   * 跨页真实数据：首屏用 props（SSR 安全），客户端挂载后读 sessionStorage 覆盖。
-   * 不在渲染期直接访问 sessionStorage，避免 hydration 不一致。
-   */
-  const [currentMealImage, setCurrentMealImage] =
-    useState<string>(mealImage);
+  const [currentMealImage, setCurrentMealImage] = useState<string>(mealImage);
   const [currentDailyTargetKcal, setCurrentDailyTargetKcal] =
     useState<number>(initialDailyTargetKcal);
-  /** 始终保持工作流 1 的原始结构：对象展开只覆盖允许修改的字段 */
   const [dishes, setDishes] = useState<ConfirmationDish[]>(
     initialConfirmationDishes
   );
@@ -154,7 +117,6 @@ export default function ConfirmPage({
     const urlTarget = new URLSearchParams(window.location.search).get(
       'daily_target_kcal'
     );
-    // 目标热量优先取 URL query（小数据、一定能传），sessionStorage 作为兜底
     try {
       if (urlTarget !== null) {
         const parsed = Number(urlTarget);
@@ -163,7 +125,7 @@ export default function ConfirmPage({
         }
       }
     } catch {
-      // URL 不可读时保留 props 值
+      // ignore
     }
 
     try {
@@ -173,7 +135,6 @@ export default function ConfirmPage({
       if (typeof parsed.meal_image === 'string' && parsed.meal_image) {
         setCurrentMealImage(parsed.meal_image);
       }
-      // URL 未带目标热量时，才用 sessionStorage 里的值兜底
       if (
         urlTarget === null &&
         typeof parsed.daily_target_kcal === 'number' &&
@@ -182,8 +143,6 @@ export default function ConfirmPage({
       ) {
         setCurrentDailyTargetKcal(parsed.daily_target_kcal);
       }
-      // 工作流 1 真实识别结果：存在合法数组时覆盖 Demo fallback。
-      // 原样使用，不转换/不重命名/不删减内部任何字段。
       if (
         Array.isArray(parsed.confirmation_dishes) &&
         parsed.confirmation_dishes.length > 0 &&
@@ -194,11 +153,10 @@ export default function ConfirmPage({
         setDishes(parsed.confirmation_dishes);
       }
     } catch {
-      // 无有效跨页载荷时保留 props 值（本地 fallback）
+      // ignore
     }
   }, []);
 
-  /** 仅 UI：用户点过「确认」的项目 */
   const [confirmedKeys, setConfirmedKeys] = useState<Set<string>>(
     () => new Set<string>()
   );
@@ -207,19 +165,13 @@ export default function ConfirmPage({
   const [toastMessage, setToastMessage] = useState('');
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [showDataPreview, setShowDataPreview] = useState(false);
-  /** 工作流 2 调用状态 */
   const [isSubmitting, setIsSubmitting] = useState(false);
-  /** 工作流 2 原始返回（成功时展示） */
   const [workflow2Result, setWorkflow2Result] =
     useState<Workflow2Response | null>(null);
-  /** 工作流 2 调用错误（本地 Route 错误或业务错误文案） */
   const [workflow2Error, setWorkflow2Error] = useState('');
-  /** 全部失败时的失败原因（停在确认页展示，不跳结果页） */
   const [allFailedReasons, setAllFailedReasons] = useState<string[]>([]);
-  /** 结果卡片容器：计算完成后自动滚动到可见区域 */
   const resultCardRef = useRef<HTMLDivElement | null>(null);
 
-  /** 计算结果就绪后，延迟等卡片渲染完成再平滑滚动过去 */
   const revealResult = useCallback(() => {
     setShowDataPreview(true);
     setTimeout(() => {
@@ -229,8 +181,6 @@ export default function ConfirmPage({
       });
     }, 80);
   }, []);
-
-  /* ---- state updaters（唯一改动 dishes 的入口） ---- */
 
   const updateDish = useCallback(
     (dishId: string, updater: (dish: ConfirmationDish) => ConfirmationDish) => {
@@ -246,7 +196,6 @@ export default function ConfirmPage({
     [updateDish]
   );
 
-  /** 只传 code；display_name 由映射表成对写回，保证两者对应 */
   const handleCookingMethodChange = useCallback(
     (dishId: string, code: string) => {
       updateDish(dishId, (dish) =>
@@ -291,7 +240,6 @@ export default function ConfirmPage({
     [updateDish]
   );
 
-  /** 只改 UI 标记，不碰 confirmation_dishes 里任何 needs_confirm 字段 */
   const markConfirmed = useCallback((keys: string[]) => {
     setConfirmedKeys((prev) => {
       const next = new Set(prev);
@@ -300,8 +248,6 @@ export default function ConfirmPage({
     });
   }, []);
 
-  /* ---- actions ---- */
-
   const handleReidentify = useCallback(() => {
     setShowReidentifyDialog(false);
     setToastMessage('重新识别功能即将上线，敬请期待');
@@ -309,11 +255,6 @@ export default function ConfirmPage({
     setTimeout(() => setShowToast(false), 3000);
   }, []);
 
-  /**
-   * 提交给本地 API Route → 服务端调用 Coze 工作流 2（同步非流式）。
-   * 只传工作流 2 开始节点的两个入参：daily_target_kcal、confirmation_dishes。
-   * 不传 meal_image。confirmation_dishes 内部结构原样透传。
-   */
   const handleConfirmAndCalculate = useCallback(async () => {
     if (isSubmitting) return;
     setIsSubmitting(true);
@@ -337,7 +278,6 @@ export default function ConfirmPage({
         | Workflow2Response
         | Workflow2RouteError;
 
-      // 本地 Route 层错误（配置缺失/网络/超时/参数校验失败）
       if (!response.ok || isWorkflow2RouteError(payload)) {
         const err = payload as Workflow2RouteError;
         const message = err.error || `请求失败（HTTP ${response.status}）`;
@@ -355,15 +295,12 @@ export default function ConfirmPage({
         return;
       }
 
-      // Coze 原始响应
       const result = payload as Workflow2Response;
       setWorkflow2Result(result);
 
       if (result.code === 0) {
-        // 解析工作流 2 的业务数据，按三态分发：
         const resultData = parseResultData(result.data);
         if (resultData && getResultStatus(resultData) === 'all_failed') {
-          // 状态3：全部失败 → 停在确认页，展示失败原因，不跳结果页
           const reasons: string[] = [];
           (resultData.failed_dishes ?? []).forEach((d) => {
             if (d.dish_failure_reason) {
@@ -388,7 +325,6 @@ export default function ConfirmPage({
         }
 
         if (!resultData) {
-          // code=0 但 data 无法解析：不留空结果页，停在确认页提示
           setWorkflow2Error('计算结果格式异常，请稍后重试');
           setToastMessage('计算结果格式异常，请稍后重试');
           setShowToast(true);
@@ -397,7 +333,6 @@ export default function ConfirmPage({
           return;
         }
 
-        // 状态1/2：写入结果载荷并跳转结果页（结果页负责所有展示）
         const resultPayload: ResultPageInput = {
           raw: {
             code: result.code,
@@ -425,7 +360,6 @@ export default function ConfirmPage({
           router.push('/result');
           return;
         } catch {
-          // 存储失败：留在确认页并提示，不跳到空结果页
           setWorkflow2Error('结果传递失败，请重试');
           setToastMessage('结果传递失败，请重试');
           setShowToast(true);
@@ -435,8 +369,6 @@ export default function ConfirmPage({
         }
       }
 
-      // API 请求成功，但工作流业务返回错误码。
-      // 不臆测具体原因，统一展示"计算未成功 + code + 原始 msg"，把判断权留给用户。
       const message = result.msg
         ? `计算未成功：code=${result.code} · ${result.msg}`
         : `计算未成功：code=${result.code}`;
@@ -480,29 +412,41 @@ export default function ConfirmPage({
     router,
   ]);
 
-  /* ---- render ---- */
-
   return (
-    <div
-      className="min-h-screen flex flex-col"
-      style={{ backgroundColor: 'var(--page-bg)' }}
-    >
-      {/* Scrollable Content */}
-      <div className="flex-1 pb-24">
-        <div className="max-w-lg mx-auto px-4 pt-6 sm:pt-8">
-          {/* Brand Header */}
-          <header className="flex items-center gap-2 mb-6">
-            <Link href="/" className="flex items-center gap-2">
-              <img
-                src="/brand-logo.png"
-                alt="拍案叫卡"
-                className="h-9 w-auto object-contain"
-              />
+    <div className="phone-canvas-outer">
+    <main className="phone-canvas">
+      <div className="phone-canvas-scroll pb-24">
+        <div className="px-4 pt-4">
+          {/* Brand Header：与图 1 一致的 Snapcal 磨砂胶囊顶栏 */}
+          <header className="flex items-center justify-between mb-4">
+            <Link
+              href="/"
+              className="frosted-pill flex items-center gap-1.5 pl-2.5 pr-3.5 py-1.5 rounded-full"
+            >
               <span
-                className="text-lg font-semibold"
-                style={{ color: 'var(--brand-green)' }}
+                className="w-[22px] h-[22px] rounded-full flex items-center justify-center flex-shrink-0"
+                style={{ backgroundColor: 'var(--terracotta)' }}
+                aria-hidden="true"
               >
-                拍案叫卡
+                <svg
+                  width="12"
+                  height="12"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#FAF7EE"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M14.5 4h-5l-1.5 1.5h-3A1.5 1.5 0 0 0 2.5 7v10A1.5 1.5 0 0 0 4 18.5h16a1.5 1.5 0 0 0 1.5-1.5v-10A1.5 1.5 0 0 0 20 5.5h-3L14.5 4z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </span>
+              <span
+                className="text-[13px] font-bold tracking-tight"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                Snapcal
               </span>
             </Link>
           </header>
@@ -510,17 +454,15 @@ export default function ConfirmPage({
           {/* Step Progress Bar */}
           <StepProgressBar />
 
-          {/* Daily Goal Card：来自上传页用户输入，不是写死值 */}
-          <DailyGoalCard dailyTargetKcal={currentDailyTargetKcal} />
-
-          {/* Image Section：来自 meal_image */}
-          <ImageSection
+          {/* 餐盘总览磨砂卡（融合餐图圆盘缩略图 + 黄色项提示 + 每日目标热量） */}
+          <MealOverviewCard
             mealImage={currentMealImage}
+            dailyTargetKcal={currentDailyTargetKcal}
             onImageClick={() => setLightboxOpen(true)}
           />
 
-          {/* Dish Cards：来自 confirmation_dishes */}
-          <div className="flex flex-col gap-4 mt-4">
+          {/* Dish Cards */}
+          <div className="flex flex-col gap-3 mt-3">
             {dishes.map((dish) => (
               <DishCard
                 key={dish.dish_id}
@@ -537,24 +479,20 @@ export default function ConfirmPage({
             ))}
           </div>
 
-          {/* 全部失败：停在确认页，展示失败原因与反馈入口（业务字段原文） */}
+          {/* 全部失败提示 */}
           {allFailedReasons.length > 0 && (
             <div
-              className="rounded-2xl p-4 mb-4"
-              style={{
-                backgroundColor: 'var(--card-bg)',
-                boxShadow: 'var(--card-shadow)',
-                borderRadius: '16px',
-              }}
+              className="frosted-card rounded-[22px] p-4 mt-4 mb-4"
+              style={{ borderColor: 'var(--danger-border)' }}
             >
               <p
-                className="text-sm font-medium mb-2"
-                style={{ color: '#b42318' }}
+                className="text-sm font-semibold mb-2"
+                style={{ color: 'var(--danger-text)' }}
               >
                 本餐计算未完成
               </p>
               <p
-                className="text-xs mb-2 leading-relaxed"
+                className="text-xs mb-2.5 leading-relaxed"
                 style={{ color: 'var(--text-secondary)' }}
               >
                 请核对信息后重试；如信息无误，可通过反馈入口提交问题。
@@ -563,8 +501,12 @@ export default function ConfirmPage({
                 {allFailedReasons.map((reason, i) => (
                   <p
                     key={i}
-                    className="text-xs rounded-lg p-2.5 leading-relaxed"
-                    style={{ backgroundColor: '#fdf0ef', color: '#b42318' }}
+                    className="text-xs rounded-xl p-2.5 leading-relaxed"
+                    style={{
+                      backgroundColor: 'var(--danger-bg)',
+                      color: 'var(--danger-text)',
+                      border: '1px solid var(--danger-border)',
+                    }}
                   >
                     {reason}
                   </p>
@@ -577,15 +519,14 @@ export default function ConfirmPage({
                   setShowToast(true);
                   setTimeout(() => setShowToast(false), 3000);
                 }}
-                className="text-xs mt-3 underline"
-                style={{ color: 'var(--primary-green)' }}
+                className="text-xs mt-3 underline underline-offset-4 cursor-pointer"
+                style={{ color: 'var(--brand-green)' }}
               >
                 问题反馈
               </button>
             </div>
           )}
 
-          {/* 提交结果预览：展示提交入参 + 工作流 2 原始返回（或错误） */}
           {showDataPreview && (
             <div ref={resultCardRef}>
               <DataPreviewCard
@@ -607,7 +548,6 @@ export default function ConfirmPage({
         isSubmitting={isSubmitting}
       />
 
-      {/* Reidentify Dialog */}
       {showReidentifyDialog && (
         <ConfirmDialog
           title="重新识别"
@@ -617,15 +557,18 @@ export default function ConfirmPage({
         />
       )}
 
-      {/* Lightbox：展示用户上传的原始餐图 */}
       {lightboxOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          className="absolute inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm"
+          style={{ backgroundColor: 'rgba(37, 36, 28, 0.72)' }}
           onClick={() => setLightboxOpen(false)}
         >
           <div
-            className="relative max-w-md w-full aspect-square rounded-2xl overflow-hidden"
-            style={{ backgroundColor: 'var(--card-bg)' }}
+            className="relative max-w-md w-full aspect-square rounded-3xl overflow-hidden"
+            style={{
+              backgroundColor: 'var(--card-bg)',
+              border: '2px solid var(--card-border)',
+            }}
             onClick={(e) => e.stopPropagation()}
           >
             {currentMealImage ? (
@@ -644,7 +587,9 @@ export default function ConfirmPage({
             )}
           </div>
           <button
-            className="absolute top-4 right-4 w-10 h-10 rounded-full flex items-center justify-center bg-white/20 hover:bg-white/30 transition-colors"
+            type="button"
+            aria-label="关闭大图"
+            className="absolute top-4 right-4 w-10 h-10 rounded-full flex items-center justify-center bg-white/20 hover:bg-white/30 transition-colors cursor-pointer"
             onClick={() => setLightboxOpen(false)}
           >
             <svg
@@ -664,18 +609,18 @@ export default function ConfirmPage({
         </div>
       )}
 
-      {/* Toast */}
       {showToast && (
         <div
-          className="fixed bottom-24 left-1/2 -translate-x-1/2 px-5 py-3 rounded-xl text-sm font-medium shadow-lg animate-fade-in-up z-50"
+          className="absolute bottom-20 left-1/2 -translate-x-1/2 px-4 py-2.5 rounded-full text-[13px] font-medium shadow-lg animate-fade-in-up z-50 max-w-[92%] text-center"
           style={{
             backgroundColor: 'var(--brand-green)',
-            color: '#ffffff',
+            color: '#FAF7EE',
           }}
         >
           {toastMessage}
         </div>
       )}
+    </main>
     </div>
   );
 }
@@ -684,36 +629,41 @@ export default function ConfirmPage({
 /*  Sub-Components                                                     */
 /* ================================================================== */
 
-/* ---- Step Progress Bar ---- */
-
 function StepProgressBar() {
+  // 排布：1 上传 —— 2 确认 —— 3 结果（文字在序号右侧，序号圆点视觉不变）
   const steps = [
-    { label: '上传照片', done: true },
-    { label: '确认信息', done: false, active: true },
-    { label: '查看结果', done: false, active: false },
+    { label: '上传', done: true, active: false },
+    { label: '确认', done: false, active: true },
+    { label: '结果', done: false, active: false },
   ];
 
   return (
-    <div className="flex items-center justify-center gap-0 mb-6">
+    <div className="flex items-center justify-center gap-2 mb-4">
       {steps.map((step, i) => (
-        <div key={step.label} className="flex items-center">
-          {/* Circle + Label */}
-          <div className="flex flex-col items-center">
+        <div key={step.label} className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <div
-              className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold transition-colors"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold transition-all"
               style={{
-                backgroundColor: step.done
-                  ? 'var(--primary-green)'
-                  : step.active
+                backgroundColor: step.active
+                  ? 'var(--brand-green)'
+                  : step.done
                     ? 'var(--primary-green)'
-                    : '#d4ddd7',
-                color: step.done || step.active ? '#fff' : 'var(--text-secondary)',
+                    : 'rgba(250, 247, 238, 0.72)',
+                color: step.done || step.active ? '#FAF7EE' : 'var(--text-secondary)',
+                border:
+                  !step.done && !step.active
+                    ? '1px solid rgba(255, 255, 255, 0.7)'
+                    : 'none',
+                boxShadow: step.active
+                  ? '0 0 0 4px rgba(79, 90, 59, 0.2)'
+                  : 'none',
               }}
             >
               {step.done ? (
                 <svg
-                  width="14"
-                  height="14"
+                  width="13"
+                  height="13"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -728,26 +678,25 @@ function StepProgressBar() {
               )}
             </div>
             <span
-              className="text-xs mt-1.5 whitespace-nowrap"
+              className="text-xs whitespace-nowrap"
               style={{
                 color: step.active
                   ? 'var(--text-primary)'
                   : 'var(--text-secondary)',
-                fontWeight: step.active ? 600 : 400,
+                fontWeight: step.active ? 600 : 500,
               }}
             >
               {step.label}
             </span>
           </div>
 
-          {/* Connector Line */}
           {i < steps.length - 1 && (
             <div
-              className="w-12 sm:w-16 h-0.5 mx-2 mb-5"
+              className="w-8 h-[2px] rounded-full"
               style={{
                 backgroundColor: step.done
                   ? 'var(--primary-green)'
-                  : '#d4ddd7',
+                  : 'rgba(250, 247, 238, 0.65)',
               }}
             />
           )}
@@ -757,102 +706,82 @@ function StepProgressBar() {
   );
 }
 
-/* ---- Daily Goal Card ---- */
-
-function DailyGoalCard({ dailyTargetKcal }: { dailyTargetKcal: number }) {
-  return (
-    <div
-      className="rounded-2xl p-5 mb-4"
-      style={{
-        backgroundColor: 'var(--card-bg)',
-        boxShadow: 'var(--card-shadow)',
-        borderRadius: '16px',
-      }}
-    >
-      <p
-        className="text-sm mb-1"
-        style={{ color: 'var(--text-secondary)' }}
-      >
-        每日目标热量
-      </p>
-      <p
-        className="text-2xl font-semibold"
-        style={{ color: 'var(--brand-green)' }}
-      >
-        {dailyTargetKcal}{' '}
-        <span
-          className="text-base font-normal"
-          style={{ color: 'var(--text-secondary)' }}
-        >
-          kcal
-        </span>
-      </p>
-    </div>
-  );
-}
-
-/* ---- Image Section ---- */
-
-interface ImageSectionProps {
-  /** 工作流 1 的 meal_image；为空时显示空态文字，不使用写死图片 */
+/** 餐盘总览磨砂卡：把餐图缩略图（圆盘描边）、待确认提示与每日目标热量收进一张卡片 */
+function MealOverviewCard({
+  mealImage,
+  dailyTargetKcal,
+  onImageClick,
+}: {
   mealImage: string;
+  dailyTargetKcal: number;
   onImageClick: () => void;
-}
-
-function ImageSection({ mealImage, onImageClick }: ImageSectionProps) {
+}) {
   const hasImage = mealImage.trim().length > 0;
 
   return (
-    <div
-      className="rounded-2xl p-4 mb-4 flex items-start gap-3"
-      style={{
-        backgroundColor: 'var(--card-bg)',
-        boxShadow: 'var(--card-shadow)',
-        borderRadius: '16px',
-      }}
-    >
-      {/* Thumbnail */}
+    <div className="frosted-card rounded-[20px] p-3 mb-3 flex items-center gap-3">
+      {/* 圆形陶土盘沿缩略图 */}
       <button
+        type="button"
         onClick={onImageClick}
-        className="flex-shrink-0 w-16 h-16 rounded-xl overflow-hidden cursor-pointer hover:opacity-90 transition-opacity"
-        style={{ backgroundColor: 'var(--warm-accent)' }}
+        className="flex-shrink-0 w-14 h-14 rounded-full p-[3px] cursor-pointer hover:opacity-90 transition-opacity"
+        style={{
+          backgroundColor: 'rgba(250, 247, 238, 0.92)',
+          border: '2px solid rgba(194, 106, 75, 0.55)',
+          boxShadow: '0 4px 12px rgba(58, 54, 40, 0.1)',
+        }}
+        title="点击查看餐食大图"
       >
-        {hasImage ? (
-          <img
-            src={mealImage}
-            alt="用户上传的餐食图片"
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <div
-            className="w-full h-full flex items-center justify-center text-[10px] leading-tight text-center"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            暂无图片
-          </div>
-        )}
+        <div
+          className="w-full h-full rounded-full overflow-hidden flex items-center justify-center"
+          style={{ backgroundColor: 'var(--warm-accent)' }}
+        >
+          {hasImage ? (
+            <img
+              src={mealImage}
+              alt="用户上传的餐食图片"
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <span
+              className="text-[10px] leading-tight text-center"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              暂无图
+            </span>
+          )}
+        </div>
       </button>
 
-      {/* Tips */}
       <div className="flex-1 min-w-0">
+        <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
+          <p
+            className="text-[13px] font-semibold"
+            style={{ color: 'var(--pending-text)' }}
+          >
+            请重点确认黄色标记项
+          </p>
+          <span
+            className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full tabular-nums"
+            style={{
+              backgroundColor: 'rgba(255, 255, 255, 0.72)',
+              color: 'var(--brand-green)',
+              border: '1px solid var(--hairline)',
+            }}
+          >
+            目标 {dailyTargetKcal} kcal
+          </span>
+        </div>
         <p
-          className="text-sm font-medium mb-1"
-          style={{ color: 'var(--pending-text)' }}
-        >
-          请重点确认黄色标记项
-        </p>
-        <p
-          className="text-xs leading-relaxed"
+          className="text-[11px] leading-relaxed"
           style={{ color: 'var(--text-secondary)' }}
         >
-          AI 识别及热量结果均为估算值，请核对食材和重量。
+          AI 识别及热量结果均为估算值，请核对食材和重量；点击圆盘可放大看原图。
         </p>
       </div>
     </div>
   );
 }
-
-/* ---- Dish Card ---- */
 
 interface DishCardProps {
   dish: ConfirmationDish;
@@ -892,7 +821,6 @@ function DishCard({
     methodKey(dish.dish_id),
     dish.method_needs_confirm
   );
-  // 油量未匹配到规则时（-1 哨兵），作为一个明确的待确认项：黄色高亮 + 确认按钮
   const oilPending = isPending(
     oilKey(dish.dish_id),
     isOilMissingDish(dish)
@@ -901,33 +829,26 @@ function DishCard({
   const pendingCount = getPendingCount(dish, confirmedKeys);
 
   return (
-    <div
-      className="rounded-2xl overflow-hidden"
-      style={{
-        backgroundColor: 'var(--card-bg)',
-        boxShadow: 'var(--card-shadow)',
-        borderRadius: '16px',
-      }}
-    >
-      {/* Card Header：dish_label（可修改，写回 dish_label） */}
-      <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-2">
+    <div className="frosted-card rounded-[20px] overflow-hidden">
+      <div
+        className="flex items-center justify-between gap-3 px-3.5 pt-3 pb-2.5 border-b"
+        style={{ borderColor: 'var(--hairline)' }}
+      >
         <input
           type="text"
           value={dish.dish_label}
           onChange={(e) => onDishLabelChange(dish.dish_id, e.target.value)}
           aria-label="菜品名称"
-          className="flex-1 min-w-0 text-base font-semibold bg-transparent border-b outline-none py-0.5 transition-colors focus:border-[var(--primary-green)]"
-          style={{
-            color: 'var(--text-primary)',
-            borderColor: '#e2e8e4',
-          }}
+          className="flex-1 min-w-0 text-sm font-bold bg-transparent outline-none py-0.5 transition-colors focus:underline"
+          style={{ color: 'var(--text-primary)' }}
         />
         {pendingCount > 0 && (
           <span
-            className="flex-shrink-0 text-xs px-2.5 py-1 rounded-full font-medium"
+            className="flex-shrink-0 text-[11px] px-2 py-0.5 rounded-full font-semibold"
             style={{
               backgroundColor: 'var(--pending-bg)',
               color: 'var(--pending-text)',
+              border: '1px solid var(--pending-border)',
             }}
           >
             {pendingCount} 项待确认
@@ -935,129 +856,156 @@ function DishCard({
         )}
       </div>
 
-      {/* Card Body */}
-      <div className="px-4 pb-4 flex flex-col gap-3">
-        {/* Cooking Method：select 的 value = cooking_method_code，展示 = method_display_name */}
-        <FieldRow
-          label="做法"
-          pending={methodPending}
-          onConfirm={() => onConfirm([methodKey(dish.dish_id)])}
+      <div className="p-3 flex flex-col gap-2.5">
+        {/* 区块 1：做法 */}
+        <div
+          className="rounded-2xl p-2.5"
+          style={{
+            backgroundColor: 'rgba(255, 255, 255, 0.45)',
+            border: '1px solid rgba(255, 255, 255, 0.72)',
+          }}
         >
-          <select
-            value={dish.cooking_method_code}
-            onChange={(e) =>
-              onCookingMethodChange(dish.dish_id, e.target.value)
-            }
-            className="w-full text-sm py-2 px-3 rounded-lg border outline-none transition-colors focus:ring-2 focus:ring-[var(--primary-green)]/30"
-            style={{
-              borderColor: methodPending
-                ? 'var(--pending-border)'
-                : '#e2e8e4',
-              backgroundColor: methodPending
-                ? 'var(--pending-bg)'
-                : '#fafcfb',
-              color: 'var(--text-primary)',
-            }}
+          <FieldRow
+            label="做法"
+            accentColor="var(--brand-green)"
+            pending={methodPending}
+            onConfirm={() => onConfirm([methodKey(dish.dish_id)])}
           >
-            {options.map((option) => (
-              <option key={option.code} value={option.code}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </FieldRow>
+            <select
+              value={dish.cooking_method_code}
+              onChange={(e) =>
+                onCookingMethodChange(dish.dish_id, e.target.value)
+              }
+              className="w-full text-[13px] py-1.5 px-3 rounded-xl border outline-none transition-colors focus:ring-2 focus:ring-[var(--primary-green)]/25"
+              style={{
+                borderColor: methodPending
+                  ? 'var(--pending-border)'
+                  : 'var(--hairline)',
+                backgroundColor: methodPending
+                  ? 'var(--pending-bg)'
+                  : 'rgba(255, 255, 255, 0.85)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              {options.map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </FieldRow>
+        </div>
 
-        {/* Oil Range：两个输入框严格对应工作流 1 的两个字段原值：
-            第一个 = oil_min_g_per_100g，第二个 = oil_max_g_per_100g，
-            不做任何隐藏或替换。工作流用 -1 标记「未匹配到油量规则」时，
-            仍原样显示 -1，同时用黄色高亮 + 文案提醒用户人工修改。 */}
-        <FieldRow
-          label="建议油量"
-          pending={oilPending}
-          onConfirm={() => onConfirm([oilKey(dish.dish_id)])}
+        {/* 区块 2：预估油量（与做法明确分区，标题前带芥末黄圆点） */}
+        <div
+          className="rounded-2xl p-2.5"
+          style={{
+            backgroundColor: 'rgba(255, 255, 255, 0.45)',
+            border: '1px solid rgba(255, 255, 255, 0.72)',
+          }}
         >
-          <div className="flex items-center gap-2 flex-wrap">
-            <input
-              type="text"
-              inputMode="decimal"
-              value={String(dish.oil_min_g_per_100g)}
-              onChange={(e) =>
-                onOilMinChange(
-                  dish.dish_id,
-                  parseNumberInput(e.target.value)
-                )
-              }
-              aria-label="油量下限 g/100g"
-              className="w-16 text-sm py-1.5 px-2.5 rounded-lg border outline-none text-right transition-colors focus:ring-2 focus:ring-[var(--primary-green)]/30"
-              style={{
-                borderColor: oilPending
-                  ? 'var(--pending-border)'
-                  : '#e2e8e4',
-                backgroundColor: oilPending
-                  ? 'var(--pending-bg)'
-                  : '#fff',
-                color: 'var(--text-primary)',
-              }}
-            />
-            <span
-              className="text-sm"
+          <FieldRow
+            label="预估油量"
+            accentColor="var(--ochre)"
+            pending={oilPending}
+            onConfirm={() => onConfirm([oilKey(dish.dish_id)])}
+          >
+            <div className="flex items-center gap-2 flex-wrap">
+              <input
+                type="text"
+                inputMode="decimal"
+                value={String(dish.oil_min_g_per_100g)}
+                onChange={(e) =>
+                  onOilMinChange(
+                    dish.dish_id,
+                    parseNumberInput(e.target.value)
+                  )
+                }
+                aria-label="油量下限 g/100g"
+                className="w-14 text-[13px] py-1 px-2 rounded-xl border outline-none text-right tabular-nums transition-colors focus:ring-2 focus:ring-[var(--primary-green)]/25"
+                style={{
+                  borderColor: oilPending
+                    ? 'var(--pending-border)'
+                    : 'var(--hairline)',
+                  backgroundColor: oilPending
+                    ? 'var(--pending-bg)'
+                    : 'rgba(255, 255, 255, 0.9)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+              <span
+                className="text-sm"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                –
+              </span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={String(dish.oil_max_g_per_100g)}
+                onChange={(e) =>
+                  onOilMaxChange(
+                    dish.dish_id,
+                    parseNumberInput(e.target.value)
+                  )
+                }
+                aria-label="油量上限 g/100g"
+                className="w-14 text-[13px] py-1 px-2 rounded-xl border outline-none text-right tabular-nums transition-colors focus:ring-2 focus:ring-[var(--primary-green)]/25"
+                style={{
+                  borderColor: oilPending
+                    ? 'var(--pending-border)'
+                    : 'var(--hairline)',
+                  backgroundColor: oilPending
+                    ? 'var(--pending-bg)'
+                    : 'rgba(255, 255, 255, 0.9)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+              <span
+                className="text-xs font-medium"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                g/100g
+              </span>
+            </div>
+            <p
+              className="text-[11px] mt-1.5"
               style={{ color: 'var(--text-secondary)' }}
             >
-              –
+              {isOilMissingDish(dish)
+                ? '未匹配到油量规则，请人工填写参考范围'
+                : 'AI 根据烹饪方式估算的参考范围，可修改'}
+            </p>
+          </FieldRow>
+        </div>
+
+        {/* 区块 3：食材（独立分区展示） */}
+        <div
+          className="rounded-2xl p-2.5 flex flex-col gap-2"
+          style={{
+            backgroundColor: 'rgba(255, 255, 255, 0.45)',
+            border: '1px solid rgba(255, 255, 255, 0.72)',
+          }}
+        >
+          <div className="flex items-center justify-between">
+            <span
+              className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full"
+                style={{ backgroundColor: 'var(--terracotta)' }}
+                aria-hidden="true"
+              />
+              食材
             </span>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={String(dish.oil_max_g_per_100g)}
-              onChange={(e) =>
-                onOilMaxChange(
-                  dish.dish_id,
-                  parseNumberInput(e.target.value)
-                )
-              }
-              aria-label="油量上限 g/100g"
-              className="w-16 text-sm py-1.5 px-2.5 rounded-lg border outline-none text-right transition-colors focus:ring-2 focus:ring-[var(--primary-green)]/30"
-              style={{
-                borderColor: oilPending
-                  ? 'var(--pending-border)'
-                  : '#e2e8e4',
-                backgroundColor: oilPending
-                  ? 'var(--pending-bg)'
-                  : '#fff',
-                color: 'var(--text-primary)',
-              }}
-            />
             <span
-              className="text-xs"
+              className="text-[11px]"
               style={{ color: 'var(--text-secondary)' }}
             >
-              g/100g
+              共 {dish.ingredients.length} 项
             </span>
           </div>
-          <p
-            className="text-xs mt-1"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            {isOilMissingDish(dish)
-              ? '未匹配到油量规则，请人工填写参考范围'
-              : 'AI 根据烹饪方式估算的参考范围，可修改'}
-          </p>
-        </FieldRow>
-
-        {/* Divider */}
-        <div
-          className="h-px w-full"
-          style={{ backgroundColor: '#eef2ef' }}
-        />
-
-        {/* Ingredients */}
-        <div className="flex flex-col gap-2">
-          <p
-            className="text-xs font-medium uppercase tracking-wide"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            食材
-          </p>
           {dish.ingredients.map((ingredient, index) => {
             const pendingName = isPending(
               nameKey(dish.dish_id, index),
@@ -1087,12 +1035,10 @@ function DishCard({
   );
 }
 
-/* ---- Field Row ---- */
-
 interface FieldRowProps {
   label: string;
+  accentColor?: string;
   pending: boolean;
-  /** 为 false 时只显示标题，不显示「确认／已确认」状态区 */
   showStatus?: boolean;
   onConfirm?: () => void;
   children: ReactNode;
@@ -1100,36 +1046,48 @@ interface FieldRowProps {
 
 function FieldRow({
   label,
+  accentColor,
   pending,
   showStatus = true,
   onConfirm,
   children,
 }: FieldRowProps) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
         <span
-          className="text-xs font-medium"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide"
           style={{
-            color: pending ? 'var(--pending-text)' : 'var(--text-secondary)',
+            color: pending ? 'var(--pending-text)' : 'var(--text-primary)',
           }}
         >
+          {accentColor && (
+            <span
+              className="w-1.5 h-1.5 rounded-full"
+              style={{ backgroundColor: accentColor }}
+              aria-hidden="true"
+            />
+          )}
           {label}
         </span>
         {showStatus &&
           (pending ? (
             <button
+              type="button"
               onClick={onConfirm}
-              className="text-xs flex items-center gap-1 transition-colors hover:opacity-80"
-              style={{ color: 'var(--primary-green)' }}
+              className="text-[11px] font-medium px-2 py-0.5 rounded-full flex items-center gap-1 transition-opacity hover:opacity-85 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--brand-green)',
+                color: '#FAF7EE',
+              }}
             >
               <svg
-                width="12"
-                height="12"
+                width="11"
+                height="11"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2.5"
+                strokeWidth="2.8"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               >
@@ -1139,8 +1097,8 @@ function FieldRow({
             </button>
           ) : (
             <span
-              className="text-xs flex items-center gap-1"
-              style={{ color: 'var(--primary-green)' }}
+              className="text-xs flex items-center gap-1 font-medium"
+              style={{ color: 'var(--brand-green)' }}
             >
               <svg
                 width="12"
@@ -1162,8 +1120,6 @@ function FieldRow({
     </div>
   );
 }
-
-/* ---- Ingredient Row ---- */
 
 interface IngredientRowProps {
   ingredient: ConfirmationIngredient;
@@ -1198,30 +1154,31 @@ function IngredientRow({
 
   return (
     <div
-      className="flex items-center gap-2 rounded-lg p-2 transition-colors"
+      className="flex items-center gap-2 rounded-xl p-1.5 transition-colors"
       style={{
         backgroundColor: stillPending
           ? 'var(--pending-bg)'
-          : 'transparent',
+          : 'rgba(255, 255, 255, 0.5)',
+        border: stillPending
+          ? '1px solid var(--pending-border)'
+          : '1px solid var(--hairline)',
       }}
     >
-      {/* Name Input → ingredient_name */}
       <input
         type="text"
         value={ingredient.ingredient_name}
         onChange={(e) => onNameChange(dishId, index, e.target.value)}
         aria-label="食材名称"
-        className="flex-1 min-w-0 text-sm py-1.5 px-2.5 rounded-lg border outline-none transition-colors focus:ring-2 focus:ring-[var(--primary-green)]/30"
+        className="flex-1 min-w-0 text-[13px] py-1 px-2 rounded-lg border outline-none transition-colors focus:ring-2 focus:ring-[var(--primary-green)]/25"
         style={{
           borderColor: pendingName
             ? 'var(--pending-border)'
-            : '#e2e8e4',
-          backgroundColor: '#fff',
+            : 'var(--hairline)',
+          backgroundColor: 'rgba(255, 255, 255, 0.88)',
           color: 'var(--text-primary)',
         }}
       />
 
-      {/* Weight Input → estimated_weight_g */}
       <div className="flex items-center gap-1 flex-shrink-0">
         <input
           type="text"
@@ -1231,12 +1188,12 @@ function IngredientRow({
             onWeightChange(dishId, index, parseNumberInput(e.target.value))
           }
           aria-label="食材熟制重量 g"
-          className="w-16 text-sm py-1.5 px-2.5 rounded-lg border outline-none text-right transition-colors focus:ring-2 focus:ring-[var(--primary-green)]/30"
+          className="w-14 text-[13px] py-1 px-2 rounded-lg border outline-none text-right tabular-nums transition-colors focus:ring-2 focus:ring-[var(--primary-green)]/25"
           style={{
             borderColor: pendingWeight
               ? 'var(--pending-border)'
-              : '#e2e8e4',
-            backgroundColor: '#fff',
+              : 'var(--hairline)',
+            backgroundColor: 'rgba(255, 255, 255, 0.88)',
             color: 'var(--text-primary)',
           }}
         />
@@ -1248,29 +1205,29 @@ function IngredientRow({
         </span>
       </div>
 
-      {/* Confirm Button（只改 UI 标记，不写入数据契约） */}
       {stillPending ? (
         <button
+          type="button"
           onClick={() =>
             onConfirm([
               nameKey(dishId, index),
               weightKey(dishId, index),
             ])
           }
-          className="flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:opacity-80"
+          className="flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center transition-opacity hover:opacity-85 cursor-pointer"
           style={{
-            backgroundColor: 'var(--primary-green)',
-            color: '#fff',
+            backgroundColor: 'var(--brand-green)',
+            color: '#FAF7EE',
           }}
           title="确认此项"
         >
           <svg
-            width="14"
-            height="14"
+            width="13"
+            height="13"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2.5"
+            strokeWidth="2.8"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
@@ -1279,19 +1236,19 @@ function IngredientRow({
         </button>
       ) : (
         <div
-          className="flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center"
+          className="flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center"
           style={{
-            backgroundColor: 'rgba(111, 155, 123, 0.15)',
-            color: 'var(--primary-green)',
+            backgroundColor: 'rgba(107, 122, 79, 0.16)',
+            color: 'var(--brand-green)',
           }}
         >
           <svg
-            width="14"
-            height="14"
+            width="13"
+            height="13"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2.5"
+            strokeWidth="2.6"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
@@ -1302,8 +1259,6 @@ function IngredientRow({
     </div>
   );
 }
-
-/* ---- Data Preview（仅 Demo 验收用） ---- */
 
 interface DataPreviewCardProps {
   dailyTargetKcal: number;
@@ -1320,52 +1275,52 @@ function DataPreviewCard({
   workflow2Error,
   onClose,
 }: DataPreviewCardProps) {
-  /** 提交给工作流 2 的入参：只含两个字段，不含 meal_image */
   const submittedInput = {
     daily_target_kcal: dailyTargetKcal,
     confirmation_dishes: dishes,
   };
 
   return (
-    <div
-      className="mt-4 rounded-2xl p-4"
-      style={{
-        backgroundColor: 'var(--card-bg)',
-        boxShadow: 'var(--card-shadow)',
-        borderRadius: '16px',
-      }}
-    >
-      <div className="flex items-center justify-between gap-2 mb-1">
+    <div className="frosted-card mt-4 rounded-[22px] p-4">
+      <div className="flex items-center justify-between gap-2 mb-1.5">
         <p
-          className="text-sm font-medium"
+          className="text-sm font-semibold"
           style={{ color: 'var(--text-primary)' }}
         >
           工作流 2 提交结果
         </p>
         <button
+          type="button"
           onClick={onClose}
-          className="text-xs flex-shrink-0 transition-colors hover:underline"
-          style={{ color: 'var(--primary-green)' }}
+          className="text-xs flex-shrink-0 transition-colors hover:underline cursor-pointer"
+          style={{ color: 'var(--brand-green)' }}
         >
           关闭
         </button>
       </div>
 
-      {/* 错误提示 */}
       {workflow2Error && (
         <div
-          className="text-xs mb-2 leading-relaxed rounded-lg p-3"
-          style={{ backgroundColor: '#fdf0ef', color: '#b42318' }}
+          className="text-xs mb-2 leading-relaxed rounded-xl p-3"
+          style={{
+            backgroundColor: 'var(--danger-bg)',
+            color: 'var(--danger-text)',
+            border: '1px solid var(--danger-border)',
+          }}
         >
           {workflow2Error}
         </div>
       )}
 
-      {/* 成功状态标记 */}
       {workflow2Result && (
         <p
           className="text-xs mb-2 font-medium"
-          style={{ color: workflow2Result.code === 0 ? '#2e7d4f' : '#b42318' }}
+          style={{
+            color:
+              workflow2Result.code === 0
+                ? 'var(--brand-green)'
+                : 'var(--danger-text)',
+          }}
         >
           {workflow2Result.code === 0
             ? '✓ Coze API 调用成功（code=0）'
@@ -1373,7 +1328,6 @@ function DataPreviewCard({
         </p>
       )}
 
-      {/* 提交入参：只含 daily_target_kcal + confirmation_dishes */}
       <p
         className="text-xs mb-1 font-medium"
         style={{ color: 'var(--text-secondary)' }}
@@ -1381,13 +1335,16 @@ function DataPreviewCard({
         提交入参（不含 meal_image）
       </p>
       <pre
-        className="text-[11px] leading-relaxed overflow-auto max-h-48 rounded-lg p-3 mb-3"
-        style={{ backgroundColor: '#fafcfb', color: 'var(--text-primary)' }}
+        className="text-[11px] leading-relaxed overflow-auto max-h-48 rounded-xl p-3 mb-3"
+        style={{
+          backgroundColor: 'rgba(255, 255, 255, 0.65)',
+          color: 'var(--text-primary)',
+          border: '1px solid var(--hairline)',
+        }}
       >
         {JSON.stringify(submittedInput, null, 2)}
       </pre>
 
-      {/* 工作流 2 原始返回 */}
       {workflow2Result && (
         <>
           <p
@@ -1397,8 +1354,12 @@ function DataPreviewCard({
             工作流 2 原始返回
           </p>
           <pre
-            className="text-[11px] leading-relaxed overflow-auto max-h-64 rounded-lg p-3"
-            style={{ backgroundColor: '#fafcfb', color: 'var(--text-primary)' }}
+            className="text-[11px] leading-relaxed overflow-auto max-h-64 rounded-xl p-3"
+            style={{
+              backgroundColor: 'rgba(255, 255, 255, 0.65)',
+              color: 'var(--text-primary)',
+              border: '1px solid var(--hairline)',
+            }}
           >
             {JSON.stringify(workflow2Result, null, 2)}
           </pre>
@@ -1408,7 +1369,7 @@ function DataPreviewCard({
               target="_blank"
               rel="noopener noreferrer"
               className="text-xs mt-2 inline-block hover:underline"
-              style={{ color: 'var(--primary-green)' }}
+              style={{ color: 'var(--brand-green)' }}
             >
               查看工作流调试详情 ↗
             </a>
@@ -1419,8 +1380,6 @@ function DataPreviewCard({
   );
 }
 
-/* ---- Bottom Bar ---- */
-
 interface BottomBarProps {
   onReidentify: () => void;
   onConfirm: () => void;
@@ -1430,34 +1389,35 @@ interface BottomBarProps {
 function BottomBar({ onReidentify, onConfirm, isSubmitting }: BottomBarProps) {
   return (
     <div
-      className="fixed bottom-0 left-0 right-0 z-40 border-t"
+      className="absolute bottom-0 left-0 right-0 z-40 border-t backdrop-blur-md"
       style={{
-        backgroundColor: 'var(--card-bg)',
-        borderColor: '#eef2ef',
-        boxShadow: '0 -2px 12px rgba(49, 92, 69, 0.06)',
+        backgroundColor: 'rgba(229, 224, 206, 0.82)',
+        borderColor: 'rgba(255, 255, 255, 0.6)',
+        boxShadow: '0 -4px 18px rgba(58, 54, 40, 0.08)',
       }}
     >
-      <div className="max-w-lg mx-auto px-4 py-3 flex gap-3">
+      <div className="max-w-lg mx-auto px-4 py-2.5 flex gap-3">
         <button
+          type="button"
           onClick={onReidentify}
-          className="flex-1 py-3 rounded-xl text-sm font-medium border transition-all duration-200 hover:bg-gray-50"
+          className="flex-1 py-2.5 rounded-full text-[13px] font-medium border transition-colors cursor-pointer"
           style={{
-            borderColor: '#d4ddd7',
+            borderColor: 'rgba(255, 255, 255, 0.72)',
+            backgroundColor: 'rgba(250, 247, 238, 0.84)',
             color: 'var(--text-primary)',
-            borderRadius: '12px',
           }}
         >
           重新识别
         </button>
         <button
+          type="button"
           onClick={onConfirm}
           disabled={isSubmitting}
-          className="flex-1 py-3 rounded-xl text-sm font-medium transition-all duration-200 hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed"
+          className="flex-1 py-2.5 rounded-full text-[13px] font-semibold transition-all duration-200 hover:opacity-92 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
           style={{
-            backgroundColor: 'var(--primary-green)',
-            color: '#ffffff',
-            borderRadius: '12px',
-            boxShadow: '0 4px 12px rgba(111, 155, 123, 0.3)',
+            backgroundColor: 'var(--brand-green)',
+            color: '#FAF7EE',
+            boxShadow: '0 6px 16px rgba(79, 90, 59, 0.28)',
           }}
         >
           {isSubmitting ? '计算中…' : '确认并计算'}
@@ -1466,8 +1426,6 @@ function BottomBar({ onReidentify, onConfirm, isSubmitting }: BottomBarProps) {
     </div>
   );
 }
-
-/* ---- Confirm Dialog ---- */
 
 interface ConfirmDialogProps {
   title: string;
@@ -1484,14 +1442,15 @@ function ConfirmDialog({
 }: ConfirmDialogProps) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(37, 51, 43, 0.4)' }}
+      className="absolute inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm"
+      style={{ backgroundColor: 'rgba(37, 36, 28, 0.44)' }}
     >
       <div
-        className="w-full max-w-sm rounded-2xl p-6"
+        className="w-full max-w-sm rounded-3xl p-6"
         style={{
-          backgroundColor: 'var(--card-bg)',
-          boxShadow: '0 16px 48px rgba(49, 92, 69, 0.15)',
+          backgroundColor: 'rgba(250, 247, 238, 0.96)',
+          border: '1px solid var(--card-border)',
+          boxShadow: '0 18px 48px rgba(52, 48, 35, 0.18)',
         }}
       >
         <h3
@@ -1508,23 +1467,24 @@ function ConfirmDialog({
         </p>
         <div className="flex gap-3">
           <button
+            type="button"
             onClick={onCancel}
-            className="flex-1 py-2.5 rounded-xl text-sm font-medium border transition-colors hover:bg-gray-50"
+            className="flex-1 py-2.5 rounded-full text-sm font-medium border transition-colors cursor-pointer"
             style={{
-              borderColor: '#d4ddd7',
+              borderColor: 'var(--hairline)',
+              backgroundColor: 'rgba(255, 255, 255, 0.72)',
               color: 'var(--text-primary)',
-              borderRadius: '12px',
             }}
           >
             取消
           </button>
           <button
+            type="button"
             onClick={onConfirm}
-            className="flex-1 py-2.5 rounded-xl text-sm font-medium transition-colors hover:opacity-90"
+            className="flex-1 py-2.5 rounded-full text-sm font-semibold transition-opacity hover:opacity-90 cursor-pointer"
             style={{
-              backgroundColor: 'var(--primary-green)',
-              color: '#ffffff',
-              borderRadius: '12px',
+              backgroundColor: 'var(--brand-green)',
+              color: '#FAF7EE',
             }}
           >
             确定
