@@ -43,15 +43,15 @@
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
   --font-sans:
-    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif,
-    system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
-    'Helvetica Neue', Arial, sans-serif;
+    var(--font-latin), var(--font-cjk), 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono:
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
     'Courier New', monospace;
   --font-serif:
-    'Noto Serif SC', 'Songti SC', 'SimSun', ui-serif, Georgia, Cambria,
-    'Times New Roman', Times, serif;
+    var(--font-editorial), 'Songti SC', 'Noto Serif SC', 'SimSun', ui-serif,
+    Georgia, Cambria, 'Times New Roman', Times, serif;
 }
 
 :root {
@@ -93,24 +93,27 @@
   --primary-green: #6B7A4F;
   --page-bg: #D5D2BD;
   --card-bg: #FAF7EE;
-  --card-frosted: rgba(250, 247, 238, 0.78);
-  --card-border: rgba(255, 255, 255, 0.72);
-  --hairline: rgba(128, 122, 98, 0.18);
-  --surface-soft: rgba(242, 236, 222, 0.72);
+  --card-frosted: rgb(250 247 238 / 80%);
+  --card-border: rgb(255 255 255 / 72%);
+  --hairline: rgb(128 122 98 / 18%);
+  --surface-soft: rgb(242 236 222 / 72%);
   --text-primary: #2D2E25;
   --text-secondary: #686557;
-  --warm-accent: rgba(239, 231, 212, 0.78);
+  --warm-accent: rgb(239 231 212 / 78%);
   --terracotta: #C26A4B;
-  --terracotta-soft: rgba(194, 106, 75, 0.14);
+  --terracotta-soft: rgb(194 106 75 / 14%);
   --ochre: #DFB858;
+  --ochre-deep: #C9962B;
   --lilac: #9E95B8;
-  --danger-bg: rgba(250, 240, 236, 0.88);
-  --danger-border: rgba(217, 152, 132, 0.55);
+  --danger-bg: rgb(250 240 236 / 88%);
+  --danger-border: rgb(217 152 132 / 55%);
   --danger-text: #A6442C;
-  --card-shadow: 0 8px 26px rgba(58, 54, 40, 0.09), 0 1px 2px rgba(58, 54, 40, 0.05);
-  --card-shadow-hover: 0 12px 32px rgba(58, 54, 40, 0.13);
-  --pending-bg: rgba(232, 199, 110, 0.26);
-  --pending-border: rgba(212, 174, 84, 0.65);
+  --card-shadow:
+    0 8px 26px rgb(58 54 40 / 9%),
+    0 1px 2px rgb(58 54 40 / 5%);
+  --card-shadow-hover: 0 12px 32px rgb(58 54 40 / 13%);
+  --pending-bg: rgb(232 199 110 / 26%);
+  --pending-border: rgb(212 174 84 / 65%);
   --pending-text: #8C6118;
 }
 
@@ -152,6 +155,7 @@
   * {
     @apply border-border outline-ring/50;
   }
+
   body {
     @apply bg-background text-foreground;
   }
@@ -159,11 +163,18 @@
 
 body {
   @apply font-sans;
+
   background-color: var(--page-bg);
   color: var(--text-primary);
 }
 
-/* 9:16 手机画布外框：确认页 / 结果页 / 统计页与上传页共用同一画布尺寸，
+/* 绘本手账衬线点缀：用于标题、猫猫语录、菜品名与日期标题，保持温润纸感 */
+.font-editorial {
+  font-family: var(--font-serif);
+  letter-spacing: 0.015em;
+}
+
+/* 9:19.5 (390/844) 统一手机画布外框：确认页 / 结果页 / 统计页与上传页像素级对齐，
    桌面端等比缩放居中，底图只铺在画布内、不再横向铺满整个浏览器窗口 */
 .phone-canvas-outer {
   min-height: 100dvh;
@@ -174,8 +185,8 @@ body {
   background-color: #E9E4D4;
   background-image: radial-gradient(
     ellipse at 50% 40%,
-    rgba(255, 252, 244, 0.55) 0%,
-    rgba(233, 228, 212, 0) 70%
+    rgb(255 252 244 / 55%) 0%,
+    rgb(233 228 212 / 0%) 70%
   );
 }
 
@@ -201,16 +212,17 @@ body {
   display: none;
 }
 
-@media (min-width: 640px) {
+@media (width >= 640px) {
   .phone-canvas-outer {
     padding: 1.25rem 1rem;
   }
+
   .phone-canvas {
-    height: min(880px, calc(100dvh - 2.5rem));
-    width: auto;
-    aspect-ratio: 9 / 16;
+    width: clamp(350px, calc((100dvh - 2.5rem) * 390 / 844), 406px);
+    height: clamp(757px, calc(100dvh - 2.5rem), 878px);
+    max-width: none;
     border-radius: 30px;
-    box-shadow: 0 24px 60px rgba(64, 59, 43, 0.2);
+    box-shadow: 0 24px 60px rgb(64 59 43 / 20%);
   }
 }
 
@@ -227,65 +239,117 @@ body {
 .frosted-card {
   background-color: var(--card-frosted);
   backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--card-border);
   box-shadow: var(--card-shadow);
 }
 
 /* 统一顶部磨砂胶囊 */
 .frosted-pill {
-  background-color: rgba(250, 247, 238, 0.72);
+  background-color: rgb(250 247 238 / 74%);
   backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.68);
-  box-shadow: 0 4px 14px rgba(52, 50, 38, 0.08);
+  border: 1px solid rgb(255 255 255 / 68%);
+  box-shadow: 0 4px 14px rgb(52 50 38 / 8%);
 }
 
 /* 隐藏数字输入框默认上下箭头 */
 input[type='number']::-webkit-inner-spin-button,
 input[type='number']::-webkit-outer-spin-button {
-  -webkit-appearance: none;
+  appearance: none;
   margin: 0;
 }
+
 input[type='number'] {
-  -moz-appearance: textfield;
+  appearance: textfield;
 }
 
-@keyframes fadeInScale {
+@keyframes fade-in-scale {
   from {
     opacity: 0;
     transform: scale(0.95);
   }
+
   to {
     opacity: 1;
     transform: scale(1);
   }
 }
 
-@keyframes fadeInUp {
+@keyframes fade-in-up {
   from {
     opacity: 0;
     transform: translate(-50%, 10px);
   }
+
   to {
     opacity: 1;
     transform: translate(-50%, 0);
   }
 }
 
+@keyframes sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .animate-fade-in-scale {
-  animation: fadeInScale 0.3s ease forwards;
+  animation: fade-in-scale 0.3s ease forwards;
 }
 
 .animate-fade-in-up {
-  animation: fadeInUp 0.3s ease forwards;
+  animation: fade-in-up 0.3s ease forwards;
 }
 
-@keyframes scanSweep {
-  0% { transform: translateY(-120%); opacity: 0.2; }
-  50% { opacity: 0.9; }
-  100% { transform: translateY(240%); opacity: 0.2; }
+.animate-sheet-up {
+  animation: sheet-up 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
+
+@keyframes scan-sweep {
+  0% {
+    transform: translateY(-120%);
+    opacity: 0.2;
+  }
+
+  50% {
+    opacity: 0.9;
+  }
+
+  100% {
+    transform: translateY(240%);
+    opacity: 0.2;
+  }
+}
+
 .scan-sweep {
-  animation: scanSweep 2.0s ease-in-out infinite;
+  animation: scan-sweep 2s ease-in-out infinite;
+}
+
+/* 上传页统一 9:16 场景坐标系：无论外层画布是 9:19.5 全面屏还是任意机型，
+   底图与圆盘上传区作为一个整体等比 cover 铺满，彻底消除圆盘偏移或缩水 */
+.upload-stage {
+  container-type: size;
+}
+
+.upload-scene-9-16 {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100cqw, calc(100cqh * 9 / 16));
+  height: max(100cqh, calc(100cqw * 16 / 9));
+  transform: translate(-50%, -50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in-scale,
+  .animate-fade-in-up,
+  .animate-sheet-up,
+  .scan-sweep {
+    animation: none;
+  }
 }

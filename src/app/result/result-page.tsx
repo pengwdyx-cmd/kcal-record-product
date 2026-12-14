@@ -47,10 +47,28 @@ const DISH_RANK_COLORS = [
 ] as const;
 const DISH_TAIL_COLOR = '#BEB6A2'; // 第 7 高及以后：浅灰卡其
 
-function getDishRankColor(rankIndex: number): string {
-  return rankIndex < DISH_RANK_COLORS.length
-    ? DISH_RANK_COLORS[rankIndex]
-    : DISH_TAIL_COLOR;
+/** 与水粉阶梯色一一对应的深墨字色（在 #FAF7EE 纸面上全部 ≥ 5.99:1，满足 WCAG AA+） */
+const DISH_RANK_TEXT_COLORS = [
+  '#9B4427', // 第 1 高：深陶土（6.03:1）
+  '#7D580E', // 第 2 高：深焦糖赭（5.99:1）
+  '#485630', // 第 3 高：深苔藓（7.40:1）
+  '#5A4E7A', // 第 4 高：深紫灰（6.99:1）
+  '#325D56', // 第 5 高：深松石绿（6.91:1）
+  '#6B573F', // 第 6 高：深胡桃褐（6.41:1）
+] as const;
+const DISH_TAIL_TEXT_COLOR = '#5D584B'; // 第 7 高及以后（6.62:1）
+
+function getDishRankPalette(rankIndex: number): {
+  color: string;
+  textColor: string;
+} {
+  if (rankIndex < DISH_RANK_COLORS.length) {
+    return {
+      color: DISH_RANK_COLORS[rankIndex],
+      textColor: DISH_RANK_TEXT_COLORS[rankIndex],
+    };
+  }
+  return { color: DISH_TAIL_COLOR, textColor: DISH_TAIL_TEXT_COLOR };
 }
 
 /** 计算依据：由每个菜品 kcal 右上角的问号承载 */
@@ -77,14 +95,13 @@ export default function ResultPage({ initialInput }: ResultPageProps) {
   const [expandedDishes, setExpandedDishes] = useState<ReadonlySet<string>>(
     () => new Set<string>()
   );
-  /** 问号说明展开状态：key -> 是否显示（区间说明 / 计算依据共用） */
-  const [openInfos, setOpenInfos] = useState<ReadonlySet<string>>(
-    () => new Set<string>()
-  );
+  /** 问号说明互斥展开状态：同一时间仅展开 1 条，点击外部或 Esc 自动收起 */
+  const [openInfoKey, setOpenInfoKey] = useState<string | null>(null);
   /** 反馈入口占位提示 */
   const [showToast, setShowToast] = useState(false);
-  /** 防止「完成记录 / 新增餐食」重复点击写入两条历史 */
+  /** 防止「完成记录 / 新增餐食」重复点击写入两条历史，并提供按钮保存中态 */
   const savingRef = useRef(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     try {
@@ -99,20 +116,39 @@ export default function ResultPage({ initialInput }: ResultPageProps) {
     }
   }, []);
 
+  useEffect(() => {
+    if (!openInfoKey) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-info-popover="true"]')) return;
+      setOpenInfoKey(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenInfoKey(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openInfoKey]);
+
   const data = input ? parseResultData(input.raw?.data) : null;
   const status: ResultStatus | null = data ? getResultStatus(data) : null;
 
-  const toggleIn = useCallback(
-    (setter: React.Dispatch<React.SetStateAction<ReadonlySet<string>>>, key: string) => {
-      setter((prev) => {
-        const next = new Set(prev);
-        if (next.has(key)) next.delete(key);
-        else next.add(key);
-        return next;
-      });
-    },
-    []
-  );
+  const toggleDish = useCallback((dishId: string) => {
+    setExpandedDishes((prev) => {
+      const next = new Set(prev);
+      if (next.has(dishId)) next.delete(dishId);
+      else next.add(dishId);
+      return next;
+    });
+  }, []);
+
+  const toggleInfo = useCallback((key: string) => {
+    setOpenInfoKey((prev) => (prev === key ? null : key));
+  }, []);
 
   /** 全部失败：不留正常结果态，引导回确认页 */
   const handleBackToConfirm = useCallback(() => {
@@ -124,6 +160,7 @@ export default function ResultPage({ initialInput }: ResultPageProps) {
     async (target: '/' | '/stats') => {
       if (savingRef.current) return;
       savingRef.current = true;
+      setIsSaving(true);
       try {
         await saveCurrentMeal();
       } catch {
@@ -158,14 +195,17 @@ export default function ResultPage({ initialInput }: ResultPageProps) {
     (sum, d) => sum + Math.max(0, d.kcal_mid),
     0
   );
-  const dishMetaMap = new Map<string, { color: string; pct: number }>();
+  const dishMetaMap = new Map<
+    string,
+    { color: string; textColor: string; pct: number }
+  >();
   rankedDishes.forEach((dish, idx) => {
-    const color = getDishRankColor(idx);
+    const { color, textColor } = getDishRankPalette(idx);
     const pct =
       totalDishKcal > 0
         ? Math.round((Math.max(0, dish.kcal_mid) / totalDishKcal) * 100)
         : 0;
-    dishMetaMap.set(dish.dish_id, { color, pct });
+    dishMetaMap.set(dish.dish_id, { color, textColor, pct });
   });
 
   return (
@@ -177,7 +217,7 @@ export default function ResultPage({ initialInput }: ResultPageProps) {
           <header className="flex items-center justify-between mb-4">
             <Link
               href="/"
-              className="frosted-pill flex items-center gap-1.5 pl-2.5 pr-3.5 py-1.5 rounded-full"
+              className="frosted-pill flex items-center gap-1.5 pl-2.5 pr-3.5 py-1.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]"
             >
               <span
                 className="w-[22px] h-[22px] rounded-full flex items-center justify-center flex-shrink-0"
@@ -222,8 +262,8 @@ export default function ResultPage({ initialInput }: ResultPageProps) {
                 mealImage={input?.meal_image ?? ''}
                 rankedDishes={rankedDishes}
                 dishMetaMap={dishMetaMap}
-                infoOpen={openInfos.has('meal')}
-                onToggleInfo={() => toggleIn(setOpenInfos, 'meal')}
+                infoOpen={openInfoKey === 'meal'}
+                onToggleInfo={() => toggleInfo('meal')}
               />
 
               {/* 2. 菜品列表（与上方拼接条同序、同色标联动，点击展开） */}
@@ -231,6 +271,7 @@ export default function ResultPage({ initialInput }: ResultPageProps) {
                 {rankedDishes.map((dish) => {
                   const meta = dishMetaMap.get(dish.dish_id) ?? {
                     color: DISH_RANK_COLORS[0],
+                    textColor: DISH_RANK_TEXT_COLORS[0],
                     pct: 0,
                   };
                   return (
@@ -238,16 +279,17 @@ export default function ResultPage({ initialInput }: ResultPageProps) {
                       key={dish.dish_id}
                       dish={dish}
                       accentColor={meta.color}
+                      accentTextColor={meta.textColor}
                       sharePct={meta.pct}
                       expanded={expandedDishes.has(dish.dish_id)}
-                      onToggle={() => toggleIn(setExpandedDishes, dish.dish_id)}
-                      rangeInfoOpen={openInfos.has(`dish-range-${dish.dish_id}`)}
+                      onToggle={() => toggleDish(dish.dish_id)}
+                      rangeInfoOpen={openInfoKey === `dish-range-${dish.dish_id}`}
                       onToggleRangeInfo={() =>
-                        toggleIn(setOpenInfos, `dish-range-${dish.dish_id}`)
+                        toggleInfo(`dish-range-${dish.dish_id}`)
                       }
-                      basisOpen={openInfos.has(`dish-basis-${dish.dish_id}`)}
+                      basisOpen={openInfoKey === `dish-basis-${dish.dish_id}`}
                       onToggleBasis={() =>
-                        toggleIn(setOpenInfos, `dish-basis-${dish.dish_id}`)
+                        toggleInfo(`dish-basis-${dish.dish_id}`)
                       }
                     />
                   );
@@ -260,19 +302,18 @@ export default function ResultPage({ initialInput }: ResultPageProps) {
           )}
 
           {/* 底部反馈 */}
-          <div className="mt-8 mb-1 text-center">
-            <a
-              href="#"
-              onClick={(event) => {
-                event.preventDefault();
+          <div className="mt-7 mb-1 text-center">
+            <button
+              type="button"
+              onClick={() => {
                 setShowToast(true);
                 setTimeout(() => setShowToast(false), 3000);
               }}
-              className="text-xs underline underline-offset-4 transition-opacity hover:opacity-75"
+              className="text-xs underline underline-offset-4 transition-opacity hover:opacity-75 cursor-pointer px-2 py-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]"
               style={{ color: 'var(--text-secondary)' }}
             >
               问题反馈
-            </a>
+            </button>
           </div>
         </div>
       </div>
@@ -281,6 +322,7 @@ export default function ResultPage({ initialInput }: ResultPageProps) {
       <ResultBottomBar
         onAddMeal={handleAddMeal}
         onFinish={handleFinish}
+        isSaving={isSaving}
       />
 
       {showToast && (
@@ -377,7 +419,7 @@ function Card({ children }: { children: ReactNode }) {
   );
 }
 
-/** 问号：点击查看说明 */
+/** 问号：点击查看说明（互斥展开 + 放大隐形触控热区 + 点击外部/Esc自动关闭） */
 function InfoDot({
   open,
   onToggle,
@@ -394,28 +436,39 @@ function InfoDot({
   className?: string;
 }) {
   return (
-    <span className={`relative inline-flex items-center align-middle ml-1 ${className}`}>
+    <span
+      data-info-popover="true"
+      className={`relative inline-flex items-center align-middle ml-0.5 ${className}`}
+    >
       <button
         type="button"
         onClick={onToggle}
         aria-label={label}
-        className="w-4 h-4 rounded-full inline-flex items-center justify-center text-[10px] font-bold leading-none transition-opacity hover:opacity-75 cursor-pointer"
-        style={{
-          border: '1px solid rgba(104, 101, 87, 0.45)',
-          color: 'var(--text-secondary)',
-          backgroundColor: 'rgba(255, 255, 255, 0.65)',
-        }}
+        aria-expanded={open}
+        className="w-8 h-8 -m-2 inline-flex items-center justify-center rounded-full cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]"
       >
-        ?
+        <span
+          className="w-4 h-4 rounded-full inline-flex items-center justify-center text-[10px] font-bold leading-none transition-transform group-hover:scale-105"
+          style={{
+            border: '1px solid rgba(104, 101, 87, 0.45)',
+            color: open ? '#FAF7EE' : 'var(--text-secondary)',
+            backgroundColor: open
+              ? 'var(--brand-green)'
+              : 'rgba(255, 255, 255, 0.72)',
+          }}
+        >
+          ?
+        </span>
       </button>
       {/* 提示气泡：显式恢复正常换行（外层 p 是 nowrap，不恢复会导致文字单行溢出卡片） */}
       {open && (
         <span
-          className={`absolute top-6 z-30 w-56 whitespace-normal text-xs leading-relaxed rounded-2xl p-3 shadow-lg ${
+          role="tooltip"
+          className={`absolute top-6 z-30 w-56 whitespace-normal text-left text-xs leading-relaxed rounded-2xl p-3 shadow-lg ${
             align === 'right' ? 'right-0' : 'left-1/2 -translate-x-1/2'
           }`}
           style={{
-            backgroundColor: 'rgba(250, 247, 238, 0.96)',
+            backgroundColor: 'rgba(250, 247, 238, 0.98)',
             color: 'var(--text-primary)',
             border: '1px solid var(--hairline)',
             boxShadow: '0 12px 30px rgba(58, 54, 40, 0.16)',
@@ -440,7 +493,7 @@ function MealSummaryCard({
   data: Workflow2ResultData;
   mealImage: string;
   rankedDishes: ResultDish[];
-  dishMetaMap: Map<string, { color: string; pct: number }>;
+  dishMetaMap: Map<string, { color: string; textColor: string; pct: number }>;
   infoOpen: boolean;
   onToggleInfo: () => void;
 }) {
@@ -591,6 +644,7 @@ function MealSummaryCard({
             {rankedDishes.map((dish, idx) => {
               const meta = dishMetaMap.get(dish.dish_id) ?? {
                 color: DISH_RANK_COLORS[0],
+                textColor: DISH_RANK_TEXT_COLORS[0],
                 pct: 0,
               };
               return (
@@ -599,7 +653,7 @@ function MealSummaryCard({
                   className="inline-flex items-center gap-1 text-[11px]"
                 >
                   <span
-                    className="w-1.5 h-1.5 rounded-full flex-shrink-0"
+                    className="w-2 h-2 rounded-full flex-shrink-0"
                     style={{ backgroundColor: meta.color }}
                     aria-hidden="true"
                   />
@@ -615,8 +669,8 @@ function MealSummaryCard({
                     {dish.dish_label}
                   </span>
                   <span
-                    className="tabular-nums font-medium"
-                    style={{ color: meta.color }}
+                    className="tabular-nums font-semibold"
+                    style={{ color: meta.textColor }}
                   >
                     {meta.pct}%
                   </span>
@@ -634,6 +688,7 @@ function MealSummaryCard({
 function DishResultCard({
   dish,
   accentColor,
+  accentTextColor,
   sharePct,
   expanded,
   onToggle,
@@ -644,6 +699,7 @@ function DishResultCard({
 }: {
   dish: ResultDish;
   accentColor: string;
+  accentTextColor: string;
   sharePct: number;
   expanded: boolean;
   onToggle: () => void;
@@ -658,33 +714,38 @@ function DishResultCard({
 
   return (
     <div className="frosted-card rounded-[22px] transition-shadow duration-200">
-      <div className="w-full flex items-start gap-3 px-3.5 py-3">
+      <div className="w-full flex items-start gap-2.5 px-3.5 py-3">
         <button
           type="button"
           onClick={onToggle}
-          className="flex-1 min-w-0 text-left pt-0.5 transition-opacity hover:opacity-80 cursor-pointer"
+          className="flex-1 min-w-0 text-left pt-0.5 rounded-lg transition-opacity hover:opacity-80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]"
         >
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <span
               className="w-2 h-2 rounded-full flex-shrink-0"
               style={{ backgroundColor: accentColor }}
               aria-hidden="true"
             />
             <span
-              className="text-sm font-semibold"
+              className="font-editorial text-[14.5px] font-semibold leading-snug break-words"
               style={{ color: 'var(--text-primary)' }}
             >
               {dish.dish_label}
             </span>
+          </div>
+          <div className="flex items-center gap-1.5 flex-wrap mt-1.5 pl-3.5">
             <span
               className="text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums"
               style={{
-                backgroundColor: 'rgba(255, 255, 255, 0.72)',
-                color: accentColor,
+                backgroundColor: 'rgba(255, 255, 255, 0.8)',
+                color: accentTextColor,
                 border: '1px solid var(--hairline)',
               }}
             >
               占 {sharePct}%
+            </span>
+            <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+              {dish.method_display_name} · {dish.ingredients.length} 种食材
             </span>
             {hasFailedIngredient && (
               <span
@@ -699,19 +760,16 @@ function DishResultCard({
               </span>
             )}
           </div>
-          <p className="text-xs mt-1 pl-4" style={{ color: 'var(--text-secondary)' }}>
-            {dish.method_display_name} · {dish.ingredients.length} 种食材
-          </p>
         </button>
 
         <div className="flex-shrink-0 text-right relative">
-          <div className="flex items-start justify-end gap-1">
+          <div className="flex items-start justify-end gap-0.5">
             <p
               className="text-base font-bold leading-none pt-0.5 tabular-nums"
               style={{ color: 'var(--brand-green)' }}
             >
               {fmtKcal(dish.kcal_mid)}{' '}
-              <span className="text-xs font-normal" style={{ color: 'var(--text-secondary)' }}>
+              <span className="text-[11px] font-normal" style={{ color: 'var(--text-secondary)' }}>
                 kcal
               </span>
             </p>
@@ -721,15 +779,15 @@ function DishResultCard({
               tip={BASIS_CONTENT}
               align="right"
               label="查看计算依据"
-              className="-mt-1.5"
+              className="-mt-1"
             />
           </div>
 
           <p
-            className="text-[11px] mt-2 whitespace-nowrap tabular-nums"
+            className="text-[11px] mt-1.5 whitespace-nowrap tabular-nums"
             style={{ color: 'var(--text-secondary)' }}
           >
-            热量区间 {fmtKcal(dish.kcal_min)}–{fmtKcal(dish.kcal_max)} kcal
+            区间 {fmtKcal(dish.kcal_min)}–{fmtKcal(dish.kcal_max)}
             <InfoDot
               open={rangeInfoOpen}
               onToggle={onToggleRangeInfo}
@@ -741,10 +799,10 @@ function DishResultCard({
           <button
             type="button"
             onClick={onToggle}
-            className="text-[11px] mt-1.5 ml-auto flex items-center gap-1 transition-opacity hover:opacity-75 cursor-pointer font-medium"
+            className="text-[11px] mt-1.5 ml-auto flex items-center gap-1 transition-opacity hover:opacity-75 cursor-pointer font-medium rounded px-1 -mr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]"
             style={{ color: 'var(--brand-green)' }}
           >
-            {expanded ? '收起' : '查看计算详情'}
+            {expanded ? '收起' : '查看详情'}
             <svg
               width="12"
               height="12"
@@ -982,9 +1040,11 @@ function EmptyState({ onAddMeal }: { onAddMeal: () => void }) {
 function ResultBottomBar({
   onAddMeal,
   onFinish,
+  isSaving,
 }: {
   onAddMeal: () => void;
   onFinish: () => void;
+  isSaving: boolean;
 }) {
   return (
     <div
@@ -999,26 +1059,28 @@ function ResultBottomBar({
         <button
           type="button"
           onClick={onAddMeal}
-          className="flex-1 py-2.5 rounded-full text-[13px] font-medium border transition-colors cursor-pointer"
+          disabled={isSaving}
+          className="flex-1 py-2.5 rounded-full text-[13px] font-medium border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]"
           style={{
             borderColor: 'rgba(255, 255, 255, 0.72)',
             backgroundColor: 'rgba(250, 247, 238, 0.84)',
             color: 'var(--text-primary)',
           }}
         >
-          新增餐食
+          {isSaving ? '保存中…' : '新增餐食'}
         </button>
         <button
           type="button"
           onClick={onFinish}
-          className="flex-1 py-2.5 rounded-full text-[13px] font-semibold transition-all duration-200 hover:opacity-92 cursor-pointer"
+          disabled={isSaving}
+          className="flex-1 py-2.5 rounded-full text-[13px] font-semibold transition-all duration-200 hover:opacity-92 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)] focus-visible:ring-offset-1"
           style={{
             backgroundColor: 'var(--brand-green)',
             color: '#FAF7EE',
             boxShadow: '0 6px 16px rgba(79, 90, 59, 0.28)',
           }}
         >
-          完成记录
+          {isSaving ? '保存中…' : '完成记录'}
         </button>
       </div>
     </div>

@@ -82,10 +82,8 @@ function getPendingCount(
   ) {
     count++;
   }
-  if (
-    isOilMissingDish(dish) &&
-    !confirmedKeys.has(oilKey(dish.dish_id))
-  ) {
+  // 每道菜的预估油量默认待确认，需人工点「确认」后才计入已核对
+  if (!confirmedKeys.has(oilKey(dish.dish_id))) {
     count++;
   }
   dish.ingredients.forEach((ingredient, index) => {
@@ -171,6 +169,23 @@ export default function ConfirmPage({
   const [workflow2Error, setWorkflow2Error] = useState('');
   const [allFailedReasons, setAllFailedReasons] = useState<string[]>([]);
   const resultCardRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!lightboxOpen && !showReidentifyDialog) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (lightboxOpen) setLightboxOpen(false);
+        if (showReidentifyDialog) setShowReidentifyDialog(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxOpen, showReidentifyDialog]);
+
+  const totalPendingCount = dishes.reduce(
+    (sum, dish) => sum + getPendingCount(dish, confirmedKeys),
+    0
+  );
 
   const revealResult = useCallback(() => {
     setShowDataPreview(true);
@@ -421,7 +436,7 @@ export default function ConfirmPage({
           <header className="flex items-center justify-between mb-4">
             <Link
               href="/"
-              className="frosted-pill flex items-center gap-1.5 pl-2.5 pr-3.5 py-1.5 rounded-full"
+              className="frosted-pill flex items-center gap-1.5 pl-2.5 pr-3.5 py-1.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]"
             >
               <span
                 className="w-[22px] h-[22px] rounded-full flex items-center justify-center flex-shrink-0"
@@ -454,10 +469,11 @@ export default function ConfirmPage({
           {/* Step Progress Bar */}
           <StepProgressBar />
 
-          {/* 餐盘总览磨砂卡（融合餐图圆盘缩略图 + 黄色项提示 + 每日目标热量） */}
+          {/* 餐盘总览磨砂卡（融合餐图圆盘缩略图 + 全局待确认状态 + 每日目标热量） */}
           <MealOverviewCard
             mealImage={currentMealImage}
             dailyTargetKcal={currentDailyTargetKcal}
+            pendingCount={totalPendingCount}
             onImageClick={() => setLightboxOpen(true)}
           />
 
@@ -559,6 +575,9 @@ export default function ConfirmPage({
 
       {lightboxOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="查看餐食原图"
           className="absolute inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm"
           style={{ backgroundColor: 'rgba(37, 36, 28, 0.72)' }}
           onClick={() => setLightboxOpen(false)}
@@ -589,7 +608,7 @@ export default function ConfirmPage({
           <button
             type="button"
             aria-label="关闭大图"
-            className="absolute top-4 right-4 w-10 h-10 rounded-full flex items-center justify-center bg-white/20 hover:bg-white/30 transition-colors cursor-pointer"
+            className="absolute top-4 right-4 w-10 h-10 rounded-full flex items-center justify-center bg-white/20 hover:bg-white/30 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             onClick={() => setLightboxOpen(false)}
           >
             <svg
@@ -706,31 +725,88 @@ function StepProgressBar() {
   );
 }
 
-/** 餐盘总览磨砂卡：把餐图缩略图（圆盘描边）、待确认提示与每日目标热量收进一张卡片 */
+/** 支持自由退格清空与小数输入的数值草稿输入框，失焦自动规范回有效值 */
+function NumericDraftInput({
+  value,
+  onCommit,
+  ariaLabel,
+  className,
+  style,
+}: {
+  value: number;
+  onCommit: (next: number | null) => void;
+  ariaLabel: string;
+  className?: string;
+  style?: React.CSSProperties;
+}) {
+  const [draft, setDraft] = useState<string>(String(value));
+  const [focused, setFocused] = useState(false);
+  const displayValue = focused ? draft : String(value);
+
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      value={displayValue}
+      onFocus={() => {
+        setDraft(String(value));
+        setFocused(true);
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        // 允许空串、可选负号（兼容 -1 哨兵）及小数点过渡态
+        if (raw !== '' && !/^-?\d*\.?\d*$/.test(raw)) return;
+        setDraft(raw);
+        const parsed = parseNumberInput(raw);
+        if (parsed !== null) {
+          onCommit(parsed);
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        const parsed = parseNumberInput(draft);
+        if (parsed !== null) {
+          onCommit(parsed);
+          setDraft(String(parsed));
+        } else {
+          setDraft(String(value));
+        }
+      }}
+      aria-label={ariaLabel}
+      className={className}
+      style={style}
+    />
+  );
+}
+
+/** 餐盘总览磨砂卡：把餐图缩略图（圆盘描边）、全局待确认状态与每日目标热量收进一张卡片 */
 function MealOverviewCard({
   mealImage,
   dailyTargetKcal,
+  pendingCount,
   onImageClick,
 }: {
   mealImage: string;
   dailyTargetKcal: number;
+  pendingCount: number;
   onImageClick: () => void;
 }) {
   const hasImage = mealImage.trim().length > 0;
 
   return (
-    <div className="frosted-card rounded-[20px] p-3 mb-3 flex items-center gap-3">
+    <div className="frosted-card rounded-[20px] p-3.5 mb-3 flex items-center gap-3">
       {/* 圆形陶土盘沿缩略图 */}
       <button
         type="button"
         onClick={onImageClick}
-        className="flex-shrink-0 w-14 h-14 rounded-full p-[3px] cursor-pointer hover:opacity-90 transition-opacity"
+        className="flex-shrink-0 w-14 h-14 rounded-full p-[3px] cursor-pointer hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)] focus-visible:ring-offset-1"
         style={{
           backgroundColor: 'rgba(250, 247, 238, 0.92)',
           border: '2px solid rgba(194, 106, 75, 0.55)',
           boxShadow: '0 4px 12px rgba(58, 54, 40, 0.1)',
         }}
         title="点击查看餐食大图"
+        aria-label="点击放大查看餐食原图"
       >
         <div
           className="w-full h-full rounded-full overflow-hidden flex items-center justify-center"
@@ -754,13 +830,30 @@ function MealOverviewCard({
       </button>
 
       <div className="flex-1 min-w-0">
-        <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
-          <p
-            className="text-[13px] font-semibold"
-            style={{ color: 'var(--pending-text)' }}
-          >
-            请重点确认黄色标记项
-          </p>
+        <div className="flex items-center justify-between gap-1.5 flex-wrap mb-1">
+          {pendingCount > 0 ? (
+            <span
+              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums"
+              style={{
+                backgroundColor: 'var(--pending-bg)',
+                color: 'var(--pending-text)',
+                border: '1px solid var(--pending-border)',
+              }}
+            >
+              剩余 {pendingCount} 项待确认
+            </span>
+          ) : (
+            <span
+              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full"
+              style={{
+                backgroundColor: 'rgba(107, 122, 79, 0.15)',
+                color: 'var(--brand-green)',
+                border: '1px solid rgba(107, 122, 79, 0.3)',
+              }}
+            >
+              ✓ 全部已核对
+            </span>
+          )}
           <span
             className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full tabular-nums"
             style={{
@@ -776,7 +869,7 @@ function MealOverviewCard({
           className="text-[11px] leading-relaxed"
           style={{ color: 'var(--text-secondary)' }}
         >
-          AI 识别及热量结果均为估算值，请核对食材和重量；点击圆盘可放大看原图。
+          请重点核对黄色标记项；点击圆盘可放大看原图。
         </p>
       </div>
     </div>
@@ -821,17 +914,15 @@ function DishCard({
     methodKey(dish.dish_id),
     dish.method_needs_confirm
   );
-  const oilPending = isPending(
-    oilKey(dish.dish_id),
-    isOilMissingDish(dish)
-  );
+  // 预估油量不依赖 oil_rule_found：每个菜默认待确认
+  const oilPending = !confirmedKeys.has(oilKey(dish.dish_id));
   const options = buildCookingMethodOptions(dish);
   const pendingCount = getPendingCount(dish, confirmedKeys);
 
   return (
     <div className="frosted-card rounded-[20px] overflow-hidden">
       <div
-        className="flex items-center justify-between gap-3 px-3.5 pt-3 pb-2.5 border-b"
+        className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-2.5 border-b"
         style={{ borderColor: 'var(--hairline)' }}
       >
         <input
@@ -839,12 +930,12 @@ function DishCard({
           value={dish.dish_label}
           onChange={(e) => onDishLabelChange(dish.dish_id, e.target.value)}
           aria-label="菜品名称"
-          className="flex-1 min-w-0 text-sm font-bold bg-transparent outline-none py-0.5 transition-colors focus:underline"
+          className="font-editorial flex-1 min-w-0 text-[15px] font-bold bg-transparent outline-none py-0.5 rounded transition-colors focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]/40"
           style={{ color: 'var(--text-primary)' }}
         />
         {pendingCount > 0 && (
           <span
-            className="flex-shrink-0 text-[11px] px-2 py-0.5 rounded-full font-semibold"
+            className="flex-shrink-0 text-[11px] px-2 py-0.5 rounded-full font-semibold tabular-nums"
             style={{
               backgroundColor: 'var(--pending-bg)',
               color: 'var(--pending-text)',
@@ -856,15 +947,10 @@ function DishCard({
         )}
       </div>
 
-      <div className="p-3 flex flex-col gap-2.5">
+      {/* 扁平化手账分区：去掉多余的三层白框，以细虚线自然分隔做法 / 预估油量 / 食材 */}
+      <div className="px-4 py-1 flex flex-col">
         {/* 区块 1：做法 */}
-        <div
-          className="rounded-2xl p-2.5"
-          style={{
-            backgroundColor: 'rgba(255, 255, 255, 0.45)',
-            border: '1px solid rgba(255, 255, 255, 0.72)',
-          }}
-        >
+        <div className="py-3">
           <FieldRow
             label="做法"
             accentColor="var(--brand-green)"
@@ -876,7 +962,7 @@ function DishCard({
               onChange={(e) =>
                 onCookingMethodChange(dish.dish_id, e.target.value)
               }
-              className="w-full text-[13px] py-1.5 px-3 rounded-xl border outline-none transition-colors focus:ring-2 focus:ring-[var(--primary-green)]/25"
+              className="w-full text-[13px] py-2 px-3 rounded-xl border outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]/40"
               style={{
                 borderColor: methodPending
                   ? 'var(--pending-border)'
@@ -896,13 +982,10 @@ function DishCard({
           </FieldRow>
         </div>
 
-        {/* 区块 2：预估油量（与做法明确分区，标题前带芥末黄圆点） */}
+        {/* 区块 2：预估油量 */}
         <div
-          className="rounded-2xl p-2.5"
-          style={{
-            backgroundColor: 'rgba(255, 255, 255, 0.45)',
-            border: '1px solid rgba(255, 255, 255, 0.72)',
-          }}
+          className="py-3"
+          style={{ borderTop: '1px dashed var(--hairline)' }}
         >
           <FieldRow
             label="预估油量"
@@ -911,18 +994,11 @@ function DishCard({
             onConfirm={() => onConfirm([oilKey(dish.dish_id)])}
           >
             <div className="flex items-center gap-2 flex-wrap">
-              <input
-                type="text"
-                inputMode="decimal"
-                value={String(dish.oil_min_g_per_100g)}
-                onChange={(e) =>
-                  onOilMinChange(
-                    dish.dish_id,
-                    parseNumberInput(e.target.value)
-                  )
-                }
-                aria-label="油量下限 g/100g"
-                className="w-14 text-[13px] py-1 px-2 rounded-xl border outline-none text-right tabular-nums transition-colors focus:ring-2 focus:ring-[var(--primary-green)]/25"
+              <NumericDraftInput
+                value={dish.oil_min_g_per_100g}
+                onCommit={(next) => onOilMinChange(dish.dish_id, next)}
+                ariaLabel="油量下限 g/100g"
+                className="w-16 text-[13px] py-1.5 px-2.5 rounded-xl border outline-none text-right tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]/40"
                 style={{
                   borderColor: oilPending
                     ? 'var(--pending-border)'
@@ -939,18 +1015,11 @@ function DishCard({
               >
                 –
               </span>
-              <input
-                type="text"
-                inputMode="decimal"
-                value={String(dish.oil_max_g_per_100g)}
-                onChange={(e) =>
-                  onOilMaxChange(
-                    dish.dish_id,
-                    parseNumberInput(e.target.value)
-                  )
-                }
-                aria-label="油量上限 g/100g"
-                className="w-14 text-[13px] py-1 px-2 rounded-xl border outline-none text-right tabular-nums transition-colors focus:ring-2 focus:ring-[var(--primary-green)]/25"
+              <NumericDraftInput
+                value={dish.oil_max_g_per_100g}
+                onCommit={(next) => onOilMaxChange(dish.dish_id, next)}
+                ariaLabel="油量上限 g/100g"
+                className="w-16 text-[13px] py-1.5 px-2.5 rounded-xl border outline-none text-right tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]/40"
                 style={{
                   borderColor: oilPending
                     ? 'var(--pending-border)'
@@ -962,10 +1031,10 @@ function DishCard({
                 }}
               />
               <span
-                className="text-xs font-medium"
+                className="text-xs flex-shrink-0"
                 style={{ color: 'var(--text-secondary)' }}
               >
-                g/100g
+                g
               </span>
             </div>
             <p
@@ -979,13 +1048,10 @@ function DishCard({
           </FieldRow>
         </div>
 
-        {/* 区块 3：食材（独立分区展示） */}
+        {/* 区块 3：食材 */}
         <div
-          className="rounded-2xl p-2.5 flex flex-col gap-2"
-          style={{
-            backgroundColor: 'rgba(255, 255, 255, 0.45)',
-            border: '1px solid rgba(255, 255, 255, 0.72)',
-          }}
+          className="py-3 flex flex-col gap-2"
+          style={{ borderTop: '1px dashed var(--hairline)' }}
         >
           <div className="flex items-center justify-between">
             <span
@@ -1000,7 +1066,7 @@ function DishCard({
               食材
             </span>
             <span
-              className="text-[11px]"
+              className="text-[11px] tabular-nums"
               style={{ color: 'var(--text-secondary)' }}
             >
               共 {dish.ingredients.length} 项
@@ -1075,7 +1141,7 @@ function FieldRow({
             <button
               type="button"
               onClick={onConfirm}
-              className="text-[11px] font-medium px-2 py-0.5 rounded-full flex items-center gap-1 transition-opacity hover:opacity-85 cursor-pointer"
+              className="min-h-[30px] text-[11px] font-medium px-3 py-1 rounded-full flex items-center gap-1 transition-opacity hover:opacity-85 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)] focus-visible:ring-offset-1"
               style={{
                 backgroundColor: 'var(--brand-green)',
                 color: '#FAF7EE',
@@ -1180,15 +1246,11 @@ function IngredientRow({
       />
 
       <div className="flex items-center gap-1 flex-shrink-0">
-        <input
-          type="text"
-          inputMode="decimal"
-          value={String(ingredient.estimated_weight_g)}
-          onChange={(e) =>
-            onWeightChange(dishId, index, parseNumberInput(e.target.value))
-          }
-          aria-label="食材熟制重量 g"
-          className="w-14 text-[13px] py-1 px-2 rounded-lg border outline-none text-right tabular-nums transition-colors focus:ring-2 focus:ring-[var(--primary-green)]/25"
+        <NumericDraftInput
+          value={ingredient.estimated_weight_g}
+          onCommit={(next) => onWeightChange(dishId, index, next)}
+          ariaLabel="食材熟制重量 g"
+          className="w-15 text-[13px] py-1.5 px-2 rounded-lg border outline-none text-right tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]/40"
           style={{
             borderColor: pendingWeight
               ? 'var(--pending-border)'
@@ -1214,46 +1276,56 @@ function IngredientRow({
               weightKey(dishId, index),
             ])
           }
-          className="flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center transition-opacity hover:opacity-85 cursor-pointer"
-          style={{
-            backgroundColor: 'var(--brand-green)',
-            color: '#FAF7EE',
-          }}
+          className="flex-shrink-0 w-10 h-10 -my-2 -mr-1.5 flex items-center justify-center rounded-full cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]"
           title="确认此项"
+          aria-label={`确认食材 ${ingredient.ingredient_name}`}
         >
-          <svg
-            width="13"
-            height="13"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+          <span
+            className="w-6 h-6 rounded-full flex items-center justify-center transition-transform group-hover:scale-105 group-active:scale-95"
+            style={{
+              backgroundColor: 'var(--brand-green)',
+              color: '#FAF7EE',
+            }}
           >
-            <polyline points="20 6 9 17 4 12" />
-          </svg>
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+          </span>
         </button>
       ) : (
         <div
-          className="flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center"
-          style={{
-            backgroundColor: 'rgba(107, 122, 79, 0.16)',
-            color: 'var(--brand-green)',
-          }}
+          className="flex-shrink-0 w-7 h-7 flex items-center justify-center"
+          aria-label="已确认"
         >
-          <svg
-            width="13"
-            height="13"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+          <span
+            className="w-6 h-6 rounded-full flex items-center justify-center"
+            style={{
+              backgroundColor: 'rgba(107, 122, 79, 0.16)',
+              color: 'var(--brand-green)',
+            }}
           >
-            <polyline points="20 6 9 17 4 12" />
-          </svg>
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+          </span>
         </div>
       )}
     </div>
@@ -1400,7 +1472,7 @@ function BottomBar({ onReidentify, onConfirm, isSubmitting }: BottomBarProps) {
         <button
           type="button"
           onClick={onReidentify}
-          className="flex-1 py-2.5 rounded-full text-[13px] font-medium border transition-colors cursor-pointer"
+          className="flex-1 py-2.5 rounded-full text-[13px] font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]"
           style={{
             borderColor: 'rgba(255, 255, 255, 0.72)',
             backgroundColor: 'rgba(250, 247, 238, 0.84)',
@@ -1413,7 +1485,7 @@ function BottomBar({ onReidentify, onConfirm, isSubmitting }: BottomBarProps) {
           type="button"
           onClick={onConfirm}
           disabled={isSubmitting}
-          className="flex-1 py-2.5 rounded-full text-[13px] font-semibold transition-all duration-200 hover:opacity-92 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+          className="flex-1 py-2.5 rounded-full text-[13px] font-semibold transition-all duration-200 hover:opacity-92 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)] focus-visible:ring-offset-1"
           style={{
             backgroundColor: 'var(--brand-green)',
             color: '#FAF7EE',
@@ -1444,17 +1516,22 @@ function ConfirmDialog({
     <div
       className="absolute inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm"
       style={{ backgroundColor: 'rgba(37, 36, 28, 0.44)' }}
+      onClick={onCancel}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         className="w-full max-w-sm rounded-3xl p-6"
         style={{
           backgroundColor: 'rgba(250, 247, 238, 0.96)',
           border: '1px solid var(--card-border)',
           boxShadow: '0 18px 48px rgba(52, 48, 35, 0.18)',
         }}
+        onClick={(e) => e.stopPropagation()}
       >
         <h3
-          className="text-base font-semibold mb-2"
+          className="font-editorial text-base font-semibold mb-2"
           style={{ color: 'var(--text-primary)' }}
         >
           {title}
@@ -1469,7 +1546,7 @@ function ConfirmDialog({
           <button
             type="button"
             onClick={onCancel}
-            className="flex-1 py-2.5 rounded-full text-sm font-medium border transition-colors cursor-pointer"
+            className="flex-1 py-2.5 rounded-full text-sm font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]"
             style={{
               borderColor: 'var(--hairline)',
               backgroundColor: 'rgba(255, 255, 255, 0.72)',
@@ -1481,7 +1558,7 @@ function ConfirmDialog({
           <button
             type="button"
             onClick={onConfirm}
-            className="flex-1 py-2.5 rounded-full text-sm font-semibold transition-opacity hover:opacity-90 cursor-pointer"
+            className="flex-1 py-2.5 rounded-full text-sm font-semibold transition-opacity hover:opacity-90 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)] focus-visible:ring-offset-1"
             style={{
               backgroundColor: 'var(--brand-green)',
               color: '#FAF7EE',
