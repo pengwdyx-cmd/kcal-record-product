@@ -22,7 +22,6 @@ export const DEMO_WORKFLOW1_OUTPUT: Workflow1ConfirmOutput = {
       cooking_method_code: 'SHALLOW_FRY_OR_BATTER_FRY',
       method_display_name: '浅炸／裹粉煎炸',
       method_needs_confirm: true,
-      oil_rule_found: true,
       oil_min_g_per_100g: 12,
       oil_max_g_per_100g: 25,
       ingredients: [
@@ -66,7 +65,6 @@ export const DEMO_WORKFLOW1_OUTPUT: Workflow1ConfirmOutput = {
       cooking_method_code: 'RAW_STEAM_BOIL',
       method_display_name: '生食／蒸／水煮',
       method_needs_confirm: false,
-      oil_rule_found: true,
       oil_min_g_per_100g: 0,
       oil_max_g_per_100g: 0,
       ingredients: [

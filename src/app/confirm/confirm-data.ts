@@ -108,7 +108,6 @@ export interface ConfirmationDish {
   cooking_method_code: string;
   method_display_name: string;
   method_needs_confirm: boolean;
-  oil_rule_found: boolean;
   oil_min_g_per_100g: number;
   oil_max_g_per_100g: number;
   ingredients: ConfirmationIngredient[];

@@ -80,22 +80,14 @@ function parseNumberInput(raw: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-function isOilMissingValue(value: number): boolean {
-  return !Number.isFinite(value) || value < 0;
-}
-
-function isOilMissingDish(dish: ConfirmationDish): boolean {
-  // 0–0 g 表示确实无油（如水煮、生食），属于合理值，不视为「未匹配到油量规则」
-  if (
-    dish.oil_min_g_per_100g === 0 &&
-    dish.oil_max_g_per_100g === 0
-  ) {
-    return false;
-  }
+/**
+ * 工作流 1 已不再返回 oil_rule_found：只要 min/max 都不是 -1 哨兵值，
+ * 就视为工作流给出了有意义的油量评估结果；只有 -1 才提示「未匹配到油量」。
+ */
+function isOilUnmatched(dish: ConfirmationDish): boolean {
   return (
-    !dish.oil_rule_found ||
-    isOilMissingValue(dish.oil_min_g_per_100g) ||
-    isOilMissingValue(dish.oil_max_g_per_100g)
+    dish.oil_min_g_per_100g === -1 ||
+    dish.oil_max_g_per_100g === -1
   );
 }
 
@@ -920,7 +912,7 @@ function DishCard({
     methodKey(dish.dish_id),
     confirmedKeys
   );
-  // 预估油量不依赖 oil_rule_found：每个菜默认待确认（WF1 无对应 needs_confirm 字段）
+  // 预估油量每个菜默认待确认（WF1 无对应 needs_confirm 字段）
   const oilStatus = getConfirmStatus(
     true,
     oilKey(dish.dish_id),
@@ -1046,8 +1038,8 @@ function DishCard({
               className="text-[11px] mt-1.5"
               style={{ color: 'var(--text-secondary)' }}
             >
-              {isOilMissingDish(dish)
-                ? '未匹配到油量规则，请人工填写参考范围'
+              {isOilUnmatched(dish)
+                ? '未匹配到油量'
                 : 'AI 根据烹饪方式估算的参考范围，可修改'}
             </p>
           </FieldRow>
