@@ -411,9 +411,17 @@ function ResultStepBar() {
 }
 
 /** 通用磨砂手账卡片 */
-function Card({ children }: { children: ReactNode }) {
+function Card({
+  children,
+  className = '',
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <div className="frosted-card relative rounded-[20px] p-4 mb-3 overflow-visible">
+    <div
+      className={`frosted-card relative rounded-[20px] p-4 mb-3 overflow-visible ${className}`}
+    >
       {children}
     </div>
   );
@@ -464,7 +472,7 @@ function InfoDot({
       {open && (
         <span
           role="tooltip"
-          className={`absolute top-6 z-30 w-56 whitespace-normal text-left text-xs leading-relaxed rounded-2xl p-3 shadow-lg ${
+          className={`absolute top-6 z-40 w-56 whitespace-normal text-left text-xs leading-relaxed rounded-2xl p-3 shadow-lg ${
             align === 'right' ? 'right-0' : 'left-1/2 -translate-x-1/2'
           }`}
           style={{
@@ -572,7 +580,7 @@ function MealSummaryCard({
       <div>
         <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
           <span style={{ color: 'var(--text-secondary)' }}>
-            区间 {fmtKcal(m.meal_kcal_min)}
+            最低 {fmtKcal(m.meal_kcal_min)} kcal
           </span>
           <span
             className="font-semibold"
@@ -582,7 +590,7 @@ function MealSummaryCard({
             <InfoDot open={infoOpen} onToggle={onToggleInfo} />
           </span>
           <span style={{ color: 'var(--text-secondary)' }}>
-            {fmtKcal(m.meal_kcal_max)} kcal
+            最高 {fmtKcal(m.meal_kcal_max)} kcal
           </span>
         </div>
 

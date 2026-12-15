@@ -235,6 +235,17 @@ export function withCookingMethod(
   };
 }
 
+/**
+ * 做法改为可直接编辑的文本框：用户改的是展示文案 method_display_name。
+ * cooking_method_code 保留工作流原值（用户自由输入时无对应 code，不强行映射）。
+ */
+export function withMethodDisplayName(
+  dish: ConfirmationDish,
+  value: string
+): ConfirmationDish {
+  return { ...dish, method_display_name: value };
+}
+
 /** 油量区间下限：写回 oil_min_g_per_100g（数值来自数据，不在 UI 写死） */
 export function withOilMin(
   dish: ConfirmationDish,

@@ -11,12 +11,11 @@ import {
 } from '../result/result-data';
 import {
   CONFIRM_INPUT_STORAGE_KEY,
-  buildCookingMethodOptions,
   updateDishInList,
-  withCookingMethod,
   withDishLabel,
   withIngredientName,
   withIngredientWeight,
+  withMethodDisplayName,
   withOilMax,
   withOilMin,
   type ConfirmPageInput,
@@ -53,6 +52,28 @@ function weightKey(dishId: string, index: number): string {
   return `${dishId}::ing::${index}::weight`;
 }
 
+/**
+ * 字段确认状态（三态）。单一值即可表达全部语义，避免两个布尔出现
+ * needsConfirm=false + pending=true 这种不可能的组合。
+ * - not_required: WF1 的 xx_needs_confirm=false，右侧不显示标注、不高亮
+ * - pending: 需要确认但尚未确认，显示「✓确认」按钮、输入框高亮
+ * - confirmed: 需要确认且已确认，显示「✓已确认」、输入框不高亮
+ */
+type ConfirmStatus = 'not_required' | 'pending' | 'confirmed';
+
+/**
+ * 由 WF1 的 needs_confirm 字段 + 用户点击记录推导三态。
+ * 油量为 UI 侧强制待确认（WF1 无对应字段），调用时 needsConfirm 传 true。
+ */
+function getConfirmStatus(
+  needsConfirm: boolean,
+  key: string,
+  confirmedKeys: ReadonlySet<string>
+): ConfirmStatus {
+  if (!needsConfirm) return 'not_required';
+  return confirmedKeys.has(key) ? 'confirmed' : 'pending';
+}
+
 function parseNumberInput(raw: string): number | null {
   if (raw.trim() === '') return null;
   const value = Number(raw);
@@ -64,6 +85,13 @@ function isOilMissingValue(value: number): boolean {
 }
 
 function isOilMissingDish(dish: ConfirmationDish): boolean {
+  // 0–0 g 表示确实无油（如水煮、生食），属于合理值，不视为「未匹配到油量规则」
+  if (
+    dish.oil_min_g_per_100g === 0 &&
+    dish.oil_max_g_per_100g === 0
+  ) {
+    return false;
+  }
   return (
     !dish.oil_rule_found ||
     isOilMissingValue(dish.oil_min_g_per_100g) ||
@@ -77,22 +105,33 @@ function getPendingCount(
 ): number {
   let count = 0;
   if (
-    dish.method_needs_confirm &&
-    !confirmedKeys.has(methodKey(dish.dish_id))
+    getConfirmStatus(
+      dish.method_needs_confirm,
+      methodKey(dish.dish_id),
+      confirmedKeys
+    ) === 'pending'
   ) {
     count++;
   }
   // 每道菜的预估油量默认待确认，需人工点「确认」后才计入已核对
-  if (!confirmedKeys.has(oilKey(dish.dish_id))) {
+  if (
+    getConfirmStatus(true, oilKey(dish.dish_id), confirmedKeys) === 'pending'
+  ) {
     count++;
   }
   dish.ingredients.forEach((ingredient, index) => {
     const namePending =
-      ingredient.name_needs_confirm &&
-      !confirmedKeys.has(nameKey(dish.dish_id, index));
+      getConfirmStatus(
+        ingredient.name_needs_confirm,
+        nameKey(dish.dish_id, index),
+        confirmedKeys
+      ) === 'pending';
     const weightPending =
-      ingredient.weight_needs_confirm &&
-      !confirmedKeys.has(weightKey(dish.dish_id, index));
+      getConfirmStatus(
+        ingredient.weight_needs_confirm,
+        weightKey(dish.dish_id, index),
+        confirmedKeys
+      ) === 'pending';
     if (namePending || weightPending) count++;
   });
   return count;
@@ -182,11 +221,6 @@ export default function ConfirmPage({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [lightboxOpen, showReidentifyDialog]);
 
-  const totalPendingCount = dishes.reduce(
-    (sum, dish) => sum + getPendingCount(dish, confirmedKeys),
-    0
-  );
-
   const revealResult = useCallback(() => {
     setShowDataPreview(true);
     setTimeout(() => {
@@ -212,9 +246,9 @@ export default function ConfirmPage({
   );
 
   const handleCookingMethodChange = useCallback(
-    (dishId: string, code: string) => {
+    (dishId: string, displayName: string) => {
       updateDish(dishId, (dish) =>
-        withCookingMethod(dish, code, buildCookingMethodOptions(dish))
+        withMethodDisplayName(dish, displayName)
       );
     },
     [updateDish]
@@ -473,7 +507,6 @@ export default function ConfirmPage({
           <MealOverviewCard
             mealImage={currentMealImage}
             dailyTargetKcal={currentDailyTargetKcal}
-            pendingCount={totalPendingCount}
             onImageClick={() => setLightboxOpen(true)}
           />
 
@@ -783,12 +816,10 @@ function NumericDraftInput({
 function MealOverviewCard({
   mealImage,
   dailyTargetKcal,
-  pendingCount,
   onImageClick,
 }: {
   mealImage: string;
   dailyTargetKcal: number;
-  pendingCount: number;
   onImageClick: () => void;
 }) {
   const hasImage = mealImage.trim().length > 0;
@@ -830,30 +861,7 @@ function MealOverviewCard({
       </button>
 
       <div className="flex-1 min-w-0">
-        <div className="flex items-center justify-between gap-1.5 flex-wrap mb-1">
-          {pendingCount > 0 ? (
-            <span
-              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums"
-              style={{
-                backgroundColor: 'var(--pending-bg)',
-                color: 'var(--pending-text)',
-                border: '1px solid var(--pending-border)',
-              }}
-            >
-              剩余 {pendingCount} 项待确认
-            </span>
-          ) : (
-            <span
-              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full"
-              style={{
-                backgroundColor: 'rgba(107, 122, 79, 0.15)',
-                color: 'var(--brand-green)',
-                border: '1px solid rgba(107, 122, 79, 0.3)',
-              }}
-            >
-              ✓ 全部已核对
-            </span>
-          )}
+        <div className="flex items-center mb-1">
           <span
             className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full tabular-nums"
             style={{
@@ -907,16 +915,17 @@ function DishCard({
   onIngredientWeightChange,
   onConfirm,
 }: DishCardProps) {
-  const isPending = (key: string, needsConfirm: boolean): boolean =>
-    needsConfirm && !confirmedKeys.has(key);
-
-  const methodPending = isPending(
+  const methodStatus = getConfirmStatus(
+    dish.method_needs_confirm,
     methodKey(dish.dish_id),
-    dish.method_needs_confirm
+    confirmedKeys
   );
-  // 预估油量不依赖 oil_rule_found：每个菜默认待确认
-  const oilPending = !confirmedKeys.has(oilKey(dish.dish_id));
-  const options = buildCookingMethodOptions(dish);
+  // 预估油量不依赖 oil_rule_found：每个菜默认待确认（WF1 无对应 needs_confirm 字段）
+  const oilStatus = getConfirmStatus(
+    true,
+    oilKey(dish.dish_id),
+    confirmedKeys
+  );
   const pendingCount = getPendingCount(dish, confirmedKeys);
 
   return (
@@ -935,7 +944,7 @@ function DishCard({
         />
         {pendingCount > 0 && (
           <span
-            className="flex-shrink-0 text-[11px] px-2 py-0.5 rounded-full font-semibold tabular-nums"
+            className="flex-shrink-0 text-[11px] pl-2 pr-[11px] py-0.5 rounded-full font-semibold tabular-nums"
             style={{
               backgroundColor: 'var(--pending-bg)',
               color: 'var(--pending-text)',
@@ -954,31 +963,27 @@ function DishCard({
           <FieldRow
             label="做法"
             accentColor="var(--brand-green)"
-            pending={methodPending}
+            status={methodStatus}
             onConfirm={() => onConfirm([methodKey(dish.dish_id)])}
           >
-            <select
-              value={dish.cooking_method_code}
+            <input
+              type="text"
+              value={dish.method_display_name}
               onChange={(e) =>
                 onCookingMethodChange(dish.dish_id, e.target.value)
               }
+              aria-label="做法"
               className="w-full text-[13px] py-2 px-3 rounded-xl border outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]/40"
               style={{
-                borderColor: methodPending
+                borderColor: methodStatus === 'pending'
                   ? 'var(--pending-border)'
                   : 'var(--hairline)',
-                backgroundColor: methodPending
+                backgroundColor: methodStatus === 'pending'
                   ? 'var(--pending-bg)'
                   : 'rgba(255, 255, 255, 0.85)',
                 color: 'var(--text-primary)',
               }}
-            >
-              {options.map((option) => (
-                <option key={option.code} value={option.code}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+            />
           </FieldRow>
         </div>
 
@@ -990,7 +995,7 @@ function DishCard({
           <FieldRow
             label="预估油量"
             accentColor="var(--ochre)"
-            pending={oilPending}
+            status={oilStatus}
             onConfirm={() => onConfirm([oilKey(dish.dish_id)])}
           >
             <div className="flex items-center gap-2 flex-wrap">
@@ -1000,10 +1005,10 @@ function DishCard({
                 ariaLabel="油量下限 g/100g"
                 className="w-16 text-[13px] py-1.5 px-2.5 rounded-xl border outline-none text-right tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]/40"
                 style={{
-                  borderColor: oilPending
+                  borderColor: oilStatus === 'pending'
                     ? 'var(--pending-border)'
                     : 'var(--hairline)',
-                  backgroundColor: oilPending
+                  backgroundColor: oilStatus === 'pending'
                     ? 'var(--pending-bg)'
                     : 'rgba(255, 255, 255, 0.9)',
                   color: 'var(--text-primary)',
@@ -1021,10 +1026,10 @@ function DishCard({
                 ariaLabel="油量上限 g/100g"
                 className="w-16 text-[13px] py-1.5 px-2.5 rounded-xl border outline-none text-right tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]/40"
                 style={{
-                  borderColor: oilPending
+                  borderColor: oilStatus === 'pending'
                     ? 'var(--pending-border)'
                     : 'var(--hairline)',
-                  backgroundColor: oilPending
+                  backgroundColor: oilStatus === 'pending'
                     ? 'var(--pending-bg)'
                     : 'rgba(255, 255, 255, 0.9)',
                   color: 'var(--text-primary)',
@@ -1053,7 +1058,7 @@ function DishCard({
           className="py-3 flex flex-col gap-2"
           style={{ borderTop: '1px dashed var(--hairline)' }}
         >
-          <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
             <span
               className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide"
               style={{ color: 'var(--text-primary)' }}
@@ -1073,13 +1078,15 @@ function DishCard({
             </span>
           </div>
           {dish.ingredients.map((ingredient, index) => {
-            const pendingName = isPending(
+            const nameStatus = getConfirmStatus(
+              ingredient.name_needs_confirm,
               nameKey(dish.dish_id, index),
-              ingredient.name_needs_confirm
+              confirmedKeys
             );
-            const pendingWeight = isPending(
+            const weightStatus = getConfirmStatus(
+              ingredient.weight_needs_confirm,
               weightKey(dish.dish_id, index),
-              ingredient.weight_needs_confirm
+              confirmedKeys
             );
             return (
               <IngredientRow
@@ -1087,8 +1094,8 @@ function DishCard({
                 ingredient={ingredient}
                 dishId={dish.dish_id}
                 index={index}
-                pendingName={pendingName}
-                pendingWeight={pendingWeight}
+                nameStatus={nameStatus}
+                weightStatus={weightStatus}
                 onNameChange={onIngredientNameChange}
                 onWeightChange={onIngredientWeightChange}
                 onConfirm={onConfirm}
@@ -1104,8 +1111,8 @@ function DishCard({
 interface FieldRowProps {
   label: string;
   accentColor?: string;
-  pending: boolean;
-  showStatus?: boolean;
+  /** 由 getConfirmStatus 推导：not_required 无标注，pending 绿色胶囊按钮，confirmed 纯文字 */
+  status: ConfirmStatus;
   onConfirm?: () => void;
   children: ReactNode;
 }
@@ -1113,8 +1120,7 @@ interface FieldRowProps {
 function FieldRow({
   label,
   accentColor,
-  pending,
-  showStatus = true,
+  status,
   onConfirm,
   children,
 }: FieldRowProps) {
@@ -1124,7 +1130,9 @@ function FieldRow({
         <span
           className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide"
           style={{
-            color: pending ? 'var(--pending-text)' : 'var(--text-primary)',
+            color: status === 'pending'
+              ? 'var(--pending-text)'
+              : 'var(--text-primary)',
           }}
         >
           {accentColor && (
@@ -1136,51 +1144,55 @@ function FieldRow({
           )}
           {label}
         </span>
-        {showStatus &&
-          (pending ? (
-            <button
-              type="button"
-              onClick={onConfirm}
-              className="min-h-[30px] text-[11px] font-medium px-3 py-1 rounded-full flex items-center gap-1 transition-opacity hover:opacity-85 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)] focus-visible:ring-offset-1"
-              style={{
-                backgroundColor: 'var(--brand-green)',
-                color: '#FAF7EE',
-              }}
+        {/* not_required 不显示任何状态标注；pending 为绿色「确认」胶囊按钮；
+            confirmed 去掉胶囊只留绿色文字「✓ 已确认」，pr-3 使其文字右缘与
+            胶囊内「确认」文字右缘对齐（胶囊有 12px 右内边距） */}
+        {status === 'pending' && (
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="min-h-[30px] text-[11px] font-medium px-3 py-1 rounded-full flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)] focus-visible:ring-offset-1"
+            style={{
+              backgroundColor: 'var(--brand-green)',
+              color: '#FAF7EE',
+              cursor: 'pointer',
+            }}
+          >
+            <svg
+              width="11"
+              height="11"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
             >
-              <svg
-                width="11"
-                height="11"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-              确认
-            </button>
-          ) : (
-            <span
-              className="text-xs flex items-center gap-1 font-medium"
-              style={{ color: 'var(--brand-green)' }}
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+            确认
+          </button>
+        )}
+        {status === 'confirmed' && (
+          <span
+            className="text-xs flex items-center gap-1 font-medium pr-3"
+            style={{ color: 'var(--brand-green)' }}
+          >
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
             >
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-              已确认
-            </span>
-          ))}
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+            已确认
+          </span>
+        )}
       </div>
       {children}
     </div>
@@ -1191,8 +1203,10 @@ interface IngredientRowProps {
   ingredient: ConfirmationIngredient;
   dishId: string;
   index: number;
-  pendingName: boolean;
-  pendingWeight: boolean;
+  /** 食材名称的三态（对应 name_needs_confirm） */
+  nameStatus: ConfirmStatus;
+  /** 熟制重量的三态（对应 weight_needs_confirm） */
+  weightStatus: ConfirmStatus;
   onNameChange: (
     dishId: string,
     index: number,
@@ -1210,22 +1224,27 @@ function IngredientRow({
   ingredient,
   dishId,
   index,
-  pendingName,
-  pendingWeight,
+  nameStatus,
+  weightStatus,
   onNameChange,
   onWeightChange,
   onConfirm,
 }: IngredientRowProps) {
-  const stillPending = pendingName || pendingWeight;
+  const namePending = nameStatus === 'pending';
+  const weightPending = weightStatus === 'pending';
+  const anyPending = namePending || weightPending;
+  // 两个字段都不需要确认时，整行不显示任何状态标注
+  const anyRequired =
+    nameStatus !== 'not_required' || weightStatus !== 'not_required';
 
   return (
     <div
       className="flex items-center gap-2 rounded-xl p-1.5 transition-colors"
       style={{
-        backgroundColor: stillPending
+        backgroundColor: anyPending
           ? 'var(--pending-bg)'
           : 'rgba(255, 255, 255, 0.5)',
-        border: stillPending
+        border: anyPending
           ? '1px solid var(--pending-border)'
           : '1px solid var(--hairline)',
       }}
@@ -1237,7 +1256,7 @@ function IngredientRow({
         aria-label="食材名称"
         className="flex-1 min-w-0 text-[13px] py-1 px-2 rounded-lg border outline-none transition-colors focus:ring-2 focus:ring-[var(--primary-green)]/25"
         style={{
-          borderColor: pendingName
+          borderColor: namePending
             ? 'var(--pending-border)'
             : 'var(--hairline)',
           backgroundColor: 'rgba(255, 255, 255, 0.88)',
@@ -1252,7 +1271,7 @@ function IngredientRow({
           ariaLabel="食材熟制重量 g"
           className="w-15 text-[13px] py-1.5 px-2 rounded-lg border outline-none text-right tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]/40"
           style={{
-            borderColor: pendingWeight
+            borderColor: weightPending
               ? 'var(--pending-border)'
               : 'var(--hairline)',
             backgroundColor: 'rgba(255, 255, 255, 0.88)',
@@ -1267,13 +1286,15 @@ function IngredientRow({
         </span>
       </div>
 
-      {stillPending ? (
+      {!anyRequired ? null : anyPending ? (
         <button
           type="button"
           onClick={() =>
             onConfirm([
-              nameKey(dishId, index),
-              weightKey(dishId, index),
+              ...(nameStatus !== 'not_required' ? [nameKey(dishId, index)] : []),
+              ...(weightStatus !== 'not_required'
+                ? [weightKey(dishId, index)]
+                : []),
             ])
           }
           className="flex-shrink-0 w-10 h-10 -my-2 -mr-1.5 flex items-center justify-center rounded-full cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-green)]"

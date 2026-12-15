@@ -214,12 +214,12 @@ body {
 
 @media (width >= 640px) {
   .phone-canvas-outer {
-    padding: 1.25rem 1rem;
+    padding: 0.75rem 1rem;
   }
 
   .phone-canvas {
-    width: clamp(350px, calc((100dvh - 2.5rem) * 390 / 844), 406px);
-    height: clamp(757px, calc(100dvh - 2.5rem), 878px);
+    width: clamp(350px, calc((100dvh - 1.5rem) * 390 / 844), 396px);
+    height: clamp(580px, calc(100dvh - 1.5rem), 844px);
     max-width: none;
     border-radius: 30px;
     box-shadow: 0 24px 60px rgb(64 59 43 / 20%);
@@ -241,6 +241,11 @@ body {
   backdrop-filter: blur(14px);
   border: 1px solid var(--card-border);
   box-shadow: var(--card-shadow);
+}
+
+/* 含展开问号气泡的卡片抬到最上层，避免被后续磨砂卡（backdrop-filter 层叠上下文）遮挡 */
+.frosted-card:has([data-info-popover="true"] [aria-expanded="true"]) {
+  z-index: 30;
 }
 
 /* 统一顶部磨砂胶囊 */
@@ -330,19 +335,23 @@ input[type='number'] {
   animation: scan-sweep 2s ease-in-out infinite;
 }
 
-/* 上传页统一 9:16 场景坐标系：无论外层画布是 9:19.5 全面屏还是任意机型，
-   底图与圆盘上传区作为一个整体等比 cover 铺满，彻底消除圆盘偏移或缩水 */
+/* 上传页统一 9:16 场景坐标系：无论外层画布是 9:19.5 全面屏还是带底部工具栏的手机浏览器视口，
+   底图与圆盘上传区作为一个整体等比放大铺满：横向默认 115% 轻度出血（保证左侧花朵贴左缘、右侧叉子靠近右缘），
+   同时按容器高度封顶（10.6/16）并在顶部微移 16% 溢出量，确保猫耳完整且圆盘与底部按钮永不打架 */
 .upload-stage {
   container-type: size;
 }
 
 .upload-scene-9-16 {
+  --scene-w: max(min(115cqw, calc(100cqh * 10.6 / 16)), calc(100cqh * 9 / 16));
+  --scene-h: calc(var(--scene-w) * 16 / 9);
+
   position: absolute;
   left: 50%;
-  top: 50%;
-  width: max(100cqw, calc(100cqh * 9 / 16));
-  height: max(100cqh, calc(100cqw * 16 / 9));
-  transform: translate(-50%, -50%);
+  top: calc((100cqh - var(--scene-h)) * 0.16);
+  width: var(--scene-w);
+  height: var(--scene-h);
+  transform: translateX(-50%);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -449,17 +449,17 @@ export default function UploadPage() {
 
   return (
     <div
-      className="min-h-[100dvh] w-full flex items-center justify-center sm:py-5 sm:px-4"
+      className="min-h-[100dvh] w-full flex items-center justify-center sm:py-3 sm:px-4"
       style={{
         backgroundColor: '#E9E4D4',
         backgroundImage:
           'radial-gradient(ellipse at 50% 40%, rgba(255,252,244,0.55) 0%, rgba(233,228,212,0) 70%)',
       }}
     >
-      {/* 9:19.5 (390/844) 全面屏比例画布：手机与桌面统一构图，
-          桌面端加矮屏安全保底 (350px–406px)，内部用统一 9:16 场景容器把底图与圆盘焊死对齐 */}
+      {/* 移动端紧贴真实可视高度 100dvh，桌面端同样贴合可视高度 calc(100dvh - 1.5rem)（580px–844px），
+          保证无论 iPhone 17 还是 100% 缩放的笔记本浏览器，一屏完整露出底部主按钮、无外层滚动条 */}
       <main
-        className="upload-stage relative w-full max-w-[430px] h-[max(100dvh,calc(100vw*840/390))] sm:max-w-none sm:w-[clamp(350px,calc((100dvh-2.5rem)*390/844),406px)] sm:h-[clamp(757px,calc(100dvh-2.5rem),878px)] sm:rounded-[30px] overflow-hidden select-none"
+        className="upload-stage relative w-full max-w-[430px] h-[100dvh] min-h-[580px] sm:max-w-none sm:min-h-0 sm:w-[clamp(350px,calc((100dvh-1.5rem)*390/844),396px)] sm:h-[clamp(580px,calc(100dvh-1.5rem),844px)] sm:rounded-[30px] overflow-hidden select-none"
         style={{
           backgroundColor: '#C5C3A9',
           boxShadow: '0 24px 60px rgba(64, 59, 43, 0.2)',
@@ -676,7 +676,7 @@ export default function UploadPage() {
         </div>
 
         {/* 2. 顶部单行品牌栏（参考图：透明填充 + 细描边胶囊，Snapcal + 陶土红相机圆形 Logo） */}
-        <header className="relative z-20 flex items-center justify-between px-4 pt-4">
+        <header className="relative z-20 flex items-center justify-between px-4 pt-3">
           <div
             className="flex items-center gap-1.5 pl-2.5 pr-3.5 py-1.5 rounded-full"
             style={{
@@ -735,7 +735,7 @@ export default function UploadPage() {
         </header>
 
         {/* 3. 猫猫头顶轻气泡（随未上餐 / 已上餐 / 识别中三态自动切换） */}
-        <div className="relative z-20 flex justify-center px-6 mt-1.5 pointer-events-none">
+        <div className="relative z-20 flex justify-center px-6 mt-1 pointer-events-none">
           <div
             className="font-editorial px-3.5 py-1 rounded-full text-[11.5px] font-medium"
             style={{
@@ -753,15 +753,15 @@ export default function UploadPage() {
           </div>
         </div>
 
-        {/* 5. 底部通透磨砂操作区（与图 1 保持一致） */}
-        <section className="absolute inset-x-0 bottom-0 z-20 px-4 pb-3 pt-1.5 flex flex-col gap-2">
+        {/* 5. 底部通透磨砂操作区（随真实视口底边固定，兼容 iOS 底部安全区与手机浏览器工具栏） */}
+        <section className="absolute inset-x-0 bottom-0 z-20 px-4 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-col gap-1.5 sm:gap-2 sm:pb-3">
           {/* 拍摄规范轻胶囊 */}
           <div className="flex items-center justify-center gap-1.5 flex-wrap">
             <span
-              className="inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full text-[10px] font-medium"
+              className="inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full text-[10px] font-medium backdrop-blur-[4px]"
               style={{
-                backgroundColor: 'transparent',
-                border: '1px solid rgba(255, 255, 255, 0.5)',
+                backgroundColor: 'rgba(246, 241, 228, 0.52)',
+                border: '1px solid rgba(255, 255, 255, 0.6)',
                 color: 'var(--text-primary)',
               }}
             >
@@ -769,10 +769,10 @@ export default function UploadPage() {
               单人单盘（可多菜）
             </span>
             <span
-              className="inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full text-[10px] font-medium"
+              className="inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full text-[10px] font-medium backdrop-blur-[4px]"
               style={{
-                backgroundColor: 'transparent',
-                border: '1px solid rgba(255, 255, 255, 0.5)',
+                backgroundColor: 'rgba(246, 241, 228, 0.52)',
+                border: '1px solid rgba(255, 255, 255, 0.6)',
                 color: 'var(--text-primary)',
               }}
             >
