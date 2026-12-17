@@ -16,8 +16,8 @@ import { appendCozeRun } from '@/lib/coze-runs';
 const DEFAULT_DAILY_TARGET_KCAL = 2000;
 const MIN_DAILY_TARGET_KCAL = 1;
 const MAX_DAILY_TARGET_KCAL = 10000;
-/** 上传图片大小上限：5MB */
-const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
+/** 上传图片大小上限：20MB（选图后仍会压缩到最长边 1200px / JPEG 0.72 再上传） */
+const MAX_IMAGE_SIZE_BYTES = 20 * 1024 * 1024;
 /** 图片压缩参数：控制 dataURL 体积，避免撑爆 sessionStorage 配额 */
 const IMAGE_MAX_EDGE = 1200;
 const IMAGE_JPEG_QUALITY = 0.72;
@@ -159,7 +159,12 @@ export default function UploadPage() {
       }
       if (file.size > MAX_IMAGE_SIZE_BYTES) {
         resetFileInputs();
-        showError('照片超过 5M，请上传 5M 以下的单人单盘餐食照片');
+        const actualMb = (file.size / 1024 / 1024).toFixed(1);
+        const shortName =
+          file.name.length > 20 ? `${file.name.slice(0, 20)}…` : file.name;
+        showError(
+          `照片超过 20M（当前 ${actualMb} MB，文件 ${shortName}），请换张更小的单人单盘餐食照片`
+        );
         return;
       }
 
