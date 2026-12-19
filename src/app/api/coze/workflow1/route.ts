@@ -3,6 +3,7 @@ import { appendFileSync } from 'node:fs';
 import path from 'node:path';
 import type {
   ConfirmationDish,
+  ScopeStatus,
   Workflow1RouteResponse,
 } from '@/app/confirm/confirm-data';
 
@@ -118,6 +119,105 @@ interface SseExtractResult {
   dishes: ConfirmationDish[] | null;
   errorMessage: string | null;
   sawDone: boolean;
+  /** 工作流输出的范围判定状态（SUPPORTED / OUT_OF_SCOPE / UNCERTAIN） */
+  scopeStatus: ScopeStatus | null;
+}
+
+/**
+ * 从一段 content（JSON 序列化字符串）中递归提取 scope_status。
+ * 兼容三种常见结构：
+ *   - 直接字段 { scope_status: "OUT_OF_SCOPE" }
+ *   - 包一层 { output: "<JSON字符串>" } / { data: "<JSON字符串>" }
+ *   - 包一层 { output: { scope_status: "..." } }
+ * 只认三个合法值，其余一律忽略。
+ */
+function scopeStatusFromContent(content: string): ScopeStatus | null {
+  if (!content) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return null;
+  }
+  return scopeStatusFromParsed(parsed, 0);
+}
+
+function scopeStatusFromParsed(
+  parsed: unknown,
+  depth: number
+): ScopeStatus | null {
+  if (depth > 3 || typeof parsed !== 'object' || parsed === null) return null;
+  const obj = parsed as Record<string, unknown>;
+  const status = obj.scope_status;
+  if (
+    status === 'SUPPORTED' ||
+    status === 'OUT_OF_SCOPE' ||
+    status === 'UNCERTAIN'
+  ) {
+    return status;
+  }
+  for (const key of ['output', 'data']) {
+    const nested = obj[key];
+    if (typeof nested === 'string') {
+      const found = scopeStatusFromContent(nested);
+      if (found) return found;
+    } else if (typeof nested === 'object' && nested !== null) {
+      const found = scopeStatusFromParsed(nested, depth + 1);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+/**
+ * 从完整 SSE 文本中提取 scope_status。
+ * 与菜品解析同样做两轮：逐消息解析 + 按 node_title 拼接分片，
+ * 取到的第一个合法值即返回（范围判定通常在识别节点一次性输出）。
+ */
+function extractScopeStatusFromSse(fullText: string): ScopeStatus | null {
+  const blocks = fullText.replace(/\r\n/g, '\n').split('\n\n');
+
+  // 第一轮：逐条 Message 解析
+  for (const block of blocks) {
+    if (!block.includes('event: Message')) continue;
+    let dataLine = '';
+    for (const line of block.split('\n')) {
+      if (line.startsWith('data:')) dataLine += line.slice(5).trim();
+    }
+    if (!dataLine) continue;
+    try {
+      const msg = JSON.parse(dataLine) as SseMessageData;
+      if (typeof msg.content !== 'string') continue;
+      const found = scopeStatusFromContent(msg.content);
+      if (found) return found;
+    } catch {
+      // 忽略非法分片
+    }
+  }
+
+  // 第二轮：按 node_title 拼接后解析（应对输出被拆成多个分片）
+  const byNode = new Map<string, string>();
+  for (const block of blocks) {
+    if (!block.includes('event: Message')) continue;
+    let dataLine = '';
+    for (const line of block.split('\n')) {
+      if (line.startsWith('data:')) dataLine += line.slice(5).trim();
+    }
+    if (!dataLine) continue;
+    try {
+      const msg = JSON.parse(dataLine) as SseMessageData;
+      if (typeof msg.content !== 'string') continue;
+      const key = msg.node_title || 'default';
+      byNode.set(key, (byNode.get(key) || '') + msg.content);
+    } catch {
+      // 忽略非法分片
+    }
+  }
+  for (const joined of byNode.values()) {
+    const found = scopeStatusFromContent(joined);
+    if (found) return found;
+  }
+  return null;
 }
 
 /** SSE 流中携带的 Coze 调试信息（仅链接与执行 ID，不含任何敏感内容） */
@@ -192,8 +292,9 @@ function extractDebugInfo(fullText: string): SseDebugInfo {
 function fail(
   error: string,
   status: number,
-  stage: 'upload' | 'workflow' | 'parse' | 'config' | 'request',
-  missing?: string[]
+  stage: 'upload' | 'workflow' | 'parse' | 'config' | 'request' | 'scope',
+  missing?: string[],
+  scopeStatus?: ScopeStatus
 ) {
   debugLog(`失败 stage=${stage} status=${status} error=${error}`);
   const body: Workflow1RouteResponse = {
@@ -201,6 +302,7 @@ function fail(
     error,
     stage,
     ...(missing ? { missing } : {}),
+    ...(scopeStatus ? { scope_status: scopeStatus } : {}),
   };
   return NextResponse.json(body, { status });
 }
@@ -379,7 +481,8 @@ function extractDishesFromSse(fullText: string): SseExtractResult {
       }
     }
   }
-  return { dishes, errorMessage, sawDone };
+  const scopeStatus = extractScopeStatusFromSse(fullText);
+  return { dishes, errorMessage, sawDone, scopeStatus };
 }
 
 export async function POST(request: Request) {
@@ -541,10 +644,18 @@ export async function POST(request: Request) {
     debugLog('本次 SSE 未包含 debug_url（可在扣子控制台运行历史中查看）');
   }
 
-  /* 5. 解析 SSE，提取 confirmation_dishes */
-  const { dishes, errorMessage, sawDone } = extractDishesFromSse(sseText);
+  /* 5. 解析 SSE，提取 confirmation_dishes 与 scope_status */
+  const { dishes, errorMessage, sawDone, scopeStatus } =
+    extractDishesFromSse(sseText);
   if (errorMessage) {
     return fail(`工作流执行失败：${errorMessage}`, 502, 'workflow');
+  }
+  // 范围外（如整桌多盘 / 带汤遮挡）必须优先于 !dishes 判断：
+  // prompt 规定 OUT_OF_SCOPE 时 dishes 为空，若先落到 parse 分支会误报
+  // "未返回有效的 confirmation_dishes"，前端也就拿不到 scope_status。
+  if (scopeStatus === 'OUT_OF_SCOPE') {
+    debugLog('范围外图片 scope_status=OUT_OF_SCOPE');
+    return fail('图片超出识别范围', 400, 'scope', undefined, scopeStatus);
   }
   if (!dishes) {
     return fail(
@@ -570,6 +681,7 @@ export async function POST(request: Request) {
   const success: Workflow1RouteResponse = {
     success: true,
     confirmation_dishes: dishes,
+    ...(scopeStatus ? { scope_status: scopeStatus } : {}),
     ...(debugInfo.debugUrl ? { debug_url: debugInfo.debugUrl } : {}),
     ...(debugInfo.executeId ? { execute_id: debugInfo.executeId } : {}),
     upload_ms: uploadElapsedMs,

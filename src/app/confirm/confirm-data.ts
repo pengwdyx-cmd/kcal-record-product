@@ -62,12 +62,22 @@ export interface ConfirmPageInput {
 /* ================================================================== */
 
 /**
+ * 工作流 1 食材识别节点输出的范围判定状态（原样透传，不转换）。
+ * - SUPPORTED：单盘、无汤、主要食物可见（正常识别）
+ * - OUT_OF_SCOPE：整桌多盘 / 带汤且食材被遮挡（本产品不支持）
+ * - UNCERTAIN：模糊、构图不完整，无法稳定判断
+ */
+export type ScopeStatus = 'SUPPORTED' | 'OUT_OF_SCOPE' | 'UNCERTAIN';
+
+/**
  * 工作流 1 Route 成功响应：只返回前端需要的 confirmation_dishes，
  * 外加本次执行的调试元信息（不含 Token、图片数据、菜品内容）。
  */
 export interface Workflow1RouteSuccess {
   success: true;
   confirmation_dishes: ConfirmationDish[];
+  /** 工作流 1 范围判定状态（可选，向后兼容旧响应） */
+  scope_status?: ScopeStatus;
   /** Coze 试运行调试页链接（流式 Done 事件返回，7 天有效） */
   debug_url?: string;
   /** 本次执行 ID */
@@ -83,7 +93,9 @@ export interface Workflow1RouteError {
   success: false;
   error: string;
   /** 失败阶段，便于前端给出针对性提示 */
-  stage?: 'upload' | 'workflow' | 'parse' | 'config' | 'request';
+  stage?: 'upload' | 'workflow' | 'parse' | 'config' | 'request' | 'scope';
+  /** 当 stage=scope 时携带原样范围判定状态，供前端决定提示文案 */
+  scope_status?: ScopeStatus;
   missing?: string[];
 }
 

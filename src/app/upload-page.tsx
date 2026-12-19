@@ -383,6 +383,19 @@ export default function UploadPage() {
         return;
       }
 
+      // 工作流 1 判定图片超出识别范围（整桌多盘 / 带汤遮挡等）：
+      // 给出针对性提示，不进入通用失败文案。
+      if (!result.success && result.scope_status === 'OUT_OF_SCOPE') {
+        appendCozeRun(1, {
+          time: new Date().toISOString(),
+          stage: 'error',
+          error: 'OUT_OF_SCOPE：带汤餐食',
+          workflow_ms: Date.now() - runStartedAt,
+        });
+        showError('该图片为带汤的餐食，请上传无汤的餐食');
+        return;
+      }
+
       if (!response.ok || !isWorkflow1Success(result)) {
         const message = !result.success && result.error
           ? result.error
