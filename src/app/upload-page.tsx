@@ -260,7 +260,7 @@ export default function UploadPage() {
       if (isSubmitting || isLoadingDemo) return;
       setIsLoadingDemo(true);
       try {
-        const res = await fetch('/meal-demo.png');
+        const res = await fetch('/meal-demo.jpg');
         const blob = await res.blob();
         const dataUrl = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
