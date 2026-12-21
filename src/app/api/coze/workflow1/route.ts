@@ -288,11 +288,40 @@ function extractDebugInfo(fullText: string): SseDebugInfo {
   return { debugUrl, executeId };
 }
 
+/** Coze 积分/额度耗尽时，替换英文原始错误为用户友好的中文文案 */
+const NO_CREDITS_MESSAGE = '产品作者今天暂未给AI口粮，请联系作者';
+
+/**
+ * 识别 Coze 返回的「积分/额度耗尽」错误（大小写不敏感）。
+ * 命中则返回友好文案，否则返回 null。
+ * 只做关键词匹配，不打印、不携带任何敏感信息。
+ * 覆盖：英文 No credits / insufficient credits / out of credits / credit balance，
+ *      中文 积分不足 / 余额不足 / 额度不足 / 点数不足。
+ */
+function friendlyCreditsMessage(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const lower = text.toLowerCase();
+  const patterns = [
+    'no credit',
+    'insufficient credit',
+    'out of credit',
+    'credit balance',
+    'credit exhausted',
+    '积分不足',
+    '积分不够',
+    '余额不足',
+    '额度不足',
+    '点数不足',
+    '点数不够',
+  ];
+  return patterns.some((p) => lower.includes(p)) ? NO_CREDITS_MESSAGE : null;
+}
+
 /** 统一错误响应（不携带任何敏感信息） */
 function fail(
   error: string,
   status: number,
-  stage: 'upload' | 'workflow' | 'parse' | 'config' | 'request' | 'scope',
+  stage: 'upload' | 'workflow' | 'parse' | 'config' | 'request' | 'scope' | 'credits',
   missing?: string[],
   scopeStatus?: ScopeStatus
 ) {
@@ -561,6 +590,8 @@ export async function POST(request: Request) {
       return fail('Coze 文件上传接口返回的不是合法 JSON', 502, 'upload');
     }
     if (!uploadRes.ok || uploadPayload.code !== 0) {
+      const friendly = friendlyCreditsMessage(uploadPayload.msg);
+      if (friendly) return fail(friendly, 402, 'credits');
       return fail('图片上传到 Coze 失败', 502, 'upload');
     }
     if (
@@ -606,6 +637,15 @@ export async function POST(request: Request) {
     });
 
     if (!runRes.ok) {
+      // 积分不足时 Coze 可能在 HTTP 错误响应体里给出英文提示，读出检测
+      let errText = '';
+      try {
+        errText = await runRes.text();
+      } catch {
+        // 读不到响应体不影响主流程
+      }
+      const friendly = friendlyCreditsMessage(errText);
+      if (friendly) return fail(friendly, 402, 'credits');
       return fail(`工作流 1 流式接口请求失败(HTTP ${runRes.status})`, 502, 'workflow');
     }
     if (!runRes.body) {
@@ -648,6 +688,8 @@ export async function POST(request: Request) {
   const { dishes, errorMessage, sawDone, scopeStatus } =
     extractDishesFromSse(sseText);
   if (errorMessage) {
+    const friendly = friendlyCreditsMessage(errorMessage);
+    if (friendly) return fail(friendly, 402, 'credits');
     return fail(`工作流执行失败：${errorMessage}`, 502, 'workflow');
   }
   // 范围外（如整桌多盘 / 带汤遮挡）必须优先于 !dishes 判断：
@@ -658,6 +700,10 @@ export async function POST(request: Request) {
     return fail('图片超出识别范围', 400, 'scope', undefined, scopeStatus);
   }
   if (!dishes) {
+    // 兜底：部分情况下 Coze 不发正式 Error 事件，而是在输出文本里带 "No credits"，
+    // 此时 errorMessage 为空、dishes 也为空，会误落到 parse 报错，故扫全文再判一次。
+    const friendly = friendlyCreditsMessage(sseText);
+    if (friendly) return fail(friendly, 402, 'credits');
     return fail(
       sawDone
         ? '工作流已结束但未返回有效的 confirmation_dishes'

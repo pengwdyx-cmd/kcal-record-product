@@ -93,7 +93,7 @@ export interface Workflow1RouteError {
   success: false;
   error: string;
   /** 失败阶段，便于前端给出针对性提示 */
-  stage?: 'upload' | 'workflow' | 'parse' | 'config' | 'request' | 'scope';
+  stage?: 'upload' | 'workflow' | 'parse' | 'config' | 'request' | 'scope' | 'credits';
   /** 当 stage=scope 时携带原样范围判定状态，供前端决定提示文案 */
   scope_status?: ScopeStatus;
   missing?: string[];
