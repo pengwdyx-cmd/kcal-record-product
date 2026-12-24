@@ -1044,18 +1044,29 @@ export default function UploadPage() {
           </div>
         )}
 
-        {/* Toast 错误提示 */}
+        {/* Toast 错误提示：置于底部操作区上方，暖红警示色与品牌绿主按钮区分 */}
         {showToast && (
           <div
             role="status"
             aria-live="polite"
-            className="absolute bottom-8 left-1/2 -translate-x-1/2 px-5 py-3 rounded-full text-sm font-medium shadow-lg animate-fade-in-up z-50 max-w-[90%] text-center"
+            className="absolute bottom-44 left-1/2 -translate-x-1/2 px-4 py-2.5 rounded-full text-xs font-medium shadow-lg animate-fade-in-up z-50 max-w-[90%] text-center flex items-center justify-center gap-1.5 backdrop-blur-sm"
             style={{
-              backgroundColor: 'var(--brand-green)',
-              color: '#FAF7EE',
+              backgroundColor: 'var(--danger-bg)',
+              border: '1px solid var(--danger-border)',
+              color: 'var(--danger-text)',
             }}
           >
-            {toastMessage}
+            <span
+              aria-hidden="true"
+              className="inline-flex items-center justify-center w-4 h-4 rounded-full text-[11px] font-bold shrink-0"
+              style={{
+                backgroundColor: 'var(--danger-text)',
+                color: '#FAF7EE',
+              }}
+            >
+              !
+            </span>
+            <span>{toastMessage}</span>
           </div>
         )}
       </main>

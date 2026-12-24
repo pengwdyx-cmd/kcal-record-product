@@ -317,6 +317,55 @@ function friendlyCreditsMessage(text: string | null | undefined): string | null 
   return patterns.some((p) => lower.includes(p)) ? NO_CREDITS_MESSAGE : null;
 }
 
+/**
+ * 把 Coze 文件上传接口的非积分错误转成可读中文；
+ * 未知错误对原始 msg 脱敏后简短透出，既不泄露 Token/长串，也便于下次定位。
+ */
+function friendlyUploadErrorMessage(
+  msg: string | null | undefined,
+  status: number
+): string {
+  const raw = (msg || '').trim();
+  const lower = raw.toLowerCase();
+  const rules: Array<[string[], string]> = [
+    [
+      ['rate limit', 'too many requests', '限流', 'qps'],
+      '上传过于频繁，请稍后再试',
+    ],
+    [['timeout', 'timed out', '超时'], '上传超时，请重试或更换网络'],
+    [
+      ['invalid file', 'unsupported', 'file type', 'format', '文件类型', '格式'],
+      '图片格式不被识别服务支持，请换一张 JPG/PNG 照片',
+    ],
+    [
+      ['file size', 'too large', '文件过大', 'size limit'],
+      '图片过大，请换一张更小的照片',
+    ],
+    [
+      ['unauthorized', 'invalid token', '鉴权', '权限'],
+      '识别服务授权异常，请联系作者',
+    ],
+    [
+      ['internal', 'server error', '服务异常', '暂时不可用'],
+      '识别服务暂时不可用，请稍后重试',
+    ],
+  ];
+  for (const [keys, text] of rules) {
+    if (keys.some((k) => lower.includes(k))) return text;
+  }
+  const cleaned = raw
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/(token|api[_-]?key|secret|authorization)\s*[:=]\s*\S+/gi, '')
+    .replace(/[A-Za-z0-9_-]{32,}/g, '')
+    .replace(/[\r\n\t]/g, ' ')
+    .slice(0, 80)
+    .trim();
+  if (cleaned) return `图片上传到 Coze 失败（${cleaned}）`;
+  return status >= 500
+    ? '图片上传到 Coze 失败，识别服务暂时不可用，请稍后重试'
+    : '图片上传到 Coze 失败，请稍后重试';
+}
+
 /** 统一错误响应（不携带任何敏感信息） */
 function fail(
   error: string,
@@ -590,9 +639,16 @@ export async function POST(request: Request) {
       return fail('Coze 文件上传接口返回的不是合法 JSON', 502, 'upload');
     }
     if (!uploadRes.ok || uploadPayload.code !== 0) {
+      debugLog(
+        `图片上传失败 HTTP=${uploadRes.status} code=${uploadPayload.code} msg=${uploadPayload.msg || '(空)'}`
+      );
       const friendly = friendlyCreditsMessage(uploadPayload.msg);
       if (friendly) return fail(friendly, 402, 'credits');
-      return fail('图片上传到 Coze 失败', 502, 'upload');
+      return fail(
+        friendlyUploadErrorMessage(uploadPayload.msg, uploadRes.status),
+        502,
+        'upload'
+      );
     }
     if (
       !uploadPayload.data ||
